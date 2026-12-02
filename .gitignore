@@ -11,6 +11,8 @@ node_modules
 dist
 dist-ssr
 *.local
+technoshine-db.php
+technoshine-mail.php
 
 # Editor directories and files
 .vscode/*
