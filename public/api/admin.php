@@ -103,7 +103,7 @@ function db(): PDO
 {
     $config = databaseConfig();
     $host = databaseConfigValue($config, ['host'], 'TECHNOSHINE_DB_HOST', '127.0.0.1');
-    $name = databaseConfigValue($config, ['name', 'database', 'dbname'], 'TECHNOSHINE_DB_NAME', 'technoshine_data');
+    $name = databaseConfigValue($config, ['name', 'database', 'dbname'], 'TECHNOSHINE_DB_NAME', 'technosh_data');
     $user = databaseConfigValue($config, ['user', 'username'], 'TECHNOSHINE_DB_USER', 'root');
     $pass = databaseConfigValue($config, ['pass', 'password'], 'TECHNOSHINE_DB_PASS', '', true);
 
@@ -386,6 +386,16 @@ function requireUser(PDO $pdo): array
     $user = currentUser($pdo);
     if (!$user) {
         respond(401, ['ok' => false, 'message' => 'Unauthenticated.']);
+    }
+
+    return $user;
+}
+
+function requireAdmin(PDO $pdo): array
+{
+    $user = requireUser($pdo);
+    if (($user['role'] ?? '') !== 'admin') {
+        respond(403, ['ok' => false, 'message' => 'Administrator access is required.']);
     }
 
     return $user;
@@ -1100,6 +1110,22 @@ function tableColumnExists(PDO $pdo, string $table, string $column): bool
     return (int)$statement->fetchColumn() > 0;
 }
 
+function tableExists(PDO $pdo, string $table): bool
+{
+    $statement = $pdo->prepare(
+        "SELECT COUNT(*)
+         FROM INFORMATION_SCHEMA.TABLES
+         WHERE TABLE_SCHEMA = :database
+           AND TABLE_NAME = :table"
+    );
+    $statement->execute([
+        'database' => databaseName($pdo),
+        'table' => $table,
+    ]);
+
+    return (int)$statement->fetchColumn() > 0;
+}
+
 function tableIndexExists(PDO $pdo, string $table, string $indexName): bool
 {
     $statement = $pdo->prepare(
@@ -1252,8 +1278,10 @@ try {
     $pdo = db();
     ensureEmployeeOrgGroupColumn($pdo);
     migrateEmployeeHierarchy($pdo);
-    ensureProductsCodeColumn($pdo);
-    ensureProductHelpInfoTable($pdo);
+    if (tableExists($pdo, 'products')) {
+        ensureProductsCodeColumn($pdo);
+        ensureProductHelpInfoTable($pdo);
+    }
     ensureDefaultContentSections($pdo);
     ensureSocialReelsTable($pdo);
     ensureGalleryImagesTable($pdo);
@@ -1651,6 +1679,23 @@ try {
                 'expiresAt' => utcDateTime((string)$user['expires_at']),
             ] : null,
         ]);
+    }
+
+    if ($action === 'users' && $method === 'GET') {
+        requireAdmin($pdo);
+        $rows = $pdo->query(
+            'SELECT id, email, role, created_at FROM users ORDER BY email ASC'
+        )->fetchAll();
+        $users = array_map(
+            static fn(array $row): array => [
+                'id' => (string)$row['id'],
+                'email' => (string)$row['email'],
+                'role' => (string)$row['role'],
+                'createdAt' => (string)$row['created_at'],
+            ],
+            $rows
+        );
+        respond(200, ['ok' => true, 'users' => $users]);
     }
 
     if ($action === 'visitors.track' && $method === 'POST') {
@@ -2457,7 +2502,7 @@ try {
     }
 
     if ($action === 'counts' && $method === 'GET') {
-        requireUser($pdo);
+        $user = requireUser($pdo);
         $pageViews = (int)$pdo->query(
             "SELECT COUNT(*) FROM visitor_events WHERE event_type = 'page_view'"
         )->fetchColumn();
@@ -2489,9 +2534,9 @@ try {
             )->fetchColumn(),
             'contentSections' => (int)$pdo->query('SELECT COUNT(*) FROM content_sections')->fetchColumn(),
             'services' => (int)$pdo->query('SELECT COUNT(*) FROM service_pages')->fetchColumn(),
+            'serviceImages' => (int)$pdo->query('SELECT COUNT(*) FROM service_images')->fetchColumn(),
             'reels' => (int)$pdo->query('SELECT COUNT(*) FROM social_reels')->fetchColumn(),
             'galleryImages' => (int)$pdo->query('SELECT COUNT(*) FROM gallery_images')->fetchColumn(),
-            'testimonials' => (int)$pdo->query('SELECT COUNT(*) FROM testimonials')->fetchColumn(),
             'liveVisitors' => (int)$pdo->query(
                 "SELECT COUNT(*) FROM visitor_sessions WHERE last_seen_at >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 2 MINUTE)"
             )->fetchColumn(),
@@ -2502,6 +2547,9 @@ try {
             'tabletVisits' => $deviceVisits['tablet'],
             'unknownDeviceVisits' => $deviceVisits['unknown'],
         ];
+        if (($user['role'] ?? '') === 'admin') {
+            $counts['users'] = (int)$pdo->query('SELECT COUNT(*) FROM users')->fetchColumn();
+        }
         respond(200, ['ok' => true, 'counts' => $counts]);
     }
 

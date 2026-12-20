@@ -1,10 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import technoshineLogo from '../assets/technoshine-white.png'
-import PasswordResetFlow from './PasswordResetFlow.jsx'
 
 const rememberedEmailKey = 'technoshine_admin_email'
-const adminEmail = 'technoshineadmin@technoshineph.com'
 
 function readRememberedEmail() {
   try {
@@ -24,7 +22,6 @@ function LoginPage({ onLogin, connectionNotice }) {
   const [password, setPassword] = useState('')
   const [remember, setRemember] = useState(Boolean(rememberedEmail.email))
   const [showPassword, setShowPassword] = useState(false)
-  const [isResetOpen, setIsResetOpen] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
 
   useEffect(() => {
@@ -43,11 +40,6 @@ function LoginPage({ onLogin, connectionNotice }) {
 
     if (remember) {
       saveEmailPreference(nextEmail, true)
-    }
-
-    if (nextEmail !== adminEmail) {
-      setPassword('')
-      setShowPassword(false)
     }
   }
 
@@ -87,17 +79,6 @@ function LoginPage({ onLogin, connectionNotice }) {
     }
   }
 
-  function backToLogin() {
-    setPassword('')
-    setShowPassword(false)
-    setIsResetOpen(false)
-    window.history.replaceState({}, '', '/login')
-  }
-
-  if (isResetOpen) {
-    return <PasswordResetFlow initialEmail={email} onBackToLogin={backToLogin} />
-  }
-
   return (
     <main className="login-layout">
       <section className="login-card" aria-labelledby="login-title">
@@ -131,47 +112,43 @@ function LoginPage({ onLogin, connectionNotice }) {
               />
             </div>
 
-            {email === adminEmail && (
-              <div className="password-field-reveal">
-                <label htmlFor="password">Password</label>
-                <div className="login-input-wrap">
-                  <svg className="login-field-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                    <rect x="4" y="10" width="16" height="11" rx="2.5" />
-                    <path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3" />
+            <label htmlFor="password">Password</label>
+            <div className="login-input-wrap">
+              <svg className="login-field-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <rect x="4" y="10" width="16" height="11" rx="2.5" />
+                <path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3" />
+              </svg>
+              <input
+                autoComplete="current-password"
+                className="login-input login-password-input"
+                id="password"
+                name="password"
+                onChange={(event) => setPassword(event.target.value)}
+                placeholder="Enter your password"
+                required
+                type={showPassword ? 'text' : 'password'}
+                value={password}
+              />
+              <button
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                aria-pressed={showPassword}
+                className="password-toggle"
+                onClick={() => setShowPassword((visible) => !visible)}
+                type="button"
+              >
+                {showPassword ? (
+                  <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <path d="m3 3 18 18M10.6 10.6a2 2 0 0 0 2.8 2.8" />
+                    <path d="M9.9 5.2A10.8 10.8 0 0 1 12 5c5.2 0 8.7 4.7 9.5 7-.3.8-1 1.9-2.1 3M6.2 6.2C3.9 7.7 2.8 10 2.5 12c.5 1.4 2.1 3.8 5.5 5.4A10 10 0 0 0 12 18c.7 0 1.3-.1 1.9-.2" />
                   </svg>
-                  <input
-                    autoComplete="current-password"
-                    className="login-input login-password-input"
-                    id="password"
-                    name="password"
-                    onChange={(event) => setPassword(event.target.value)}
-                    placeholder="Enter your password"
-                    required
-                    type={showPassword ? 'text' : 'password'}
-                    value={password}
-                  />
-                  <button
-                    aria-label={showPassword ? 'Hide password' : 'Show password'}
-                    aria-pressed={showPassword}
-                    className="password-toggle"
-                    onClick={() => setShowPassword((visible) => !visible)}
-                    type="button"
-                  >
-                    {showPassword ? (
-                      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                        <path d="m3 3 18 18M10.6 10.6a2 2 0 0 0 2.8 2.8" />
-                        <path d="M9.9 5.2A10.8 10.8 0 0 1 12 5c5.2 0 8.7 4.7 9.5 7-.3.8-1 1.9-2.1 3M6.2 6.2C3.9 7.7 2.8 10 2.5 12c.5 1.4 2.1 3.8 5.5 5.4A10 10 0 0 0 12 18c.7 0 1.3-.1 1.9-.2" />
-                      </svg>
-                    ) : (
-                      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                        <path d="M2.5 12s3.5-7 9.5-7 9.5 7 9.5 7-3.5 7-9.5 7-9.5-7-9.5-7Z" />
-                        <circle cx="12" cy="12" r="3" />
-                      </svg>
-                    )}
-                  </button>
-                </div>
-              </div>
-            )}
+                ) : (
+                  <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <path d="M2.5 12s3.5-7 9.5-7 9.5 7 9.5 7-3.5 7-9.5 7-9.5-7-9.5-7Z" />
+                    <circle cx="12" cy="12" r="3" />
+                  </svg>
+                )}
+              </button>
+            </div>
 
             <div className="login-options">
               <label className="remember-option">
@@ -182,13 +159,6 @@ function LoginPage({ onLogin, connectionNotice }) {
                 />
                 <span>Remember me</span>
               </label>
-              <button
-                className="forgot-link"
-                onClick={() => setIsResetOpen(true)}
-                type="button"
-              >
-                Forgot password?
-              </button>
             </div>
 
             <button className="primary-button login-button" disabled={isSubmitting} type="submit">

@@ -16,7 +16,7 @@ async function request(action, { method = 'GET', body } = {}) {
   try {
     response = await fetch(`${API_URL}?action=${encodeURIComponent(action)}`, options)
   } catch {
-    throw new Error('Hindi maabot ang API. Suriin ang API URL at koneksyon sa internet.')
+    throw new Error('Hindi maabot ang API. Suriin ang API URL at kung tumatakbo ang Apache sa XAMPP.')
   }
 
   let payload
@@ -56,36 +56,6 @@ export async function login({ email, password, remember }) {
   return payload.session
 }
 
-export async function requestPasswordReset(email) {
-  return request('password-reset.request', {
-    method: 'POST',
-    body: { email },
-  })
-}
-
-export async function verifyPasswordReset({ email, otp }) {
-  const payload = await request('password-reset.verify', {
-    method: 'POST',
-    body: { email, otp },
-  })
-
-  if (
-    typeof payload.resetAuthorization !== 'string' ||
-    !/^[a-f0-9]{64}$/.test(payload.resetAuthorization)
-  ) {
-    throw new Error('Hindi wastong reset authorization ang ibinalik ng API.')
-  }
-
-  return payload.resetAuthorization
-}
-
-export async function updatePassword({ resetAuthorization, newPassword, confirmPassword }) {
-  return request('password-reset.update', {
-    method: 'POST',
-    body: { resetAuthorization, newPassword, confirmPassword },
-  })
-}
-
 export async function logout() {
   await request('logout', { method: 'POST', body: {} })
 }
@@ -93,4 +63,55 @@ export async function logout() {
 export async function getCounts() {
   const payload = await request('counts')
   return payload.counts
+}
+
+export async function getReels() {
+  const payload = await request('reels')
+  return payload.reels
+}
+
+export async function saveReels(reels) {
+  return request('reels.save', {
+    method: 'POST',
+    body: { reels },
+  })
+}
+
+export async function getEmployees() {
+  const payload = await request('employees')
+  return payload.employees
+}
+
+export async function saveEmployee(employee) {
+  return request('employees.save', {
+    method: 'POST',
+    body: employee,
+  })
+}
+
+export async function deleteEmployee({ id, employeeId }) {
+  return request('employees.delete', {
+    method: 'POST',
+    body: { id, employeeId },
+  })
+}
+
+export async function getUsers() {
+  const payload = await request('users')
+  return payload.users
+}
+
+export async function getGalleryImages() {
+  const payload = await request('gallery')
+  return payload.images
+}
+
+export async function getServices() {
+  const payload = await request('services')
+  return payload.services
+}
+
+export async function getContentSections() {
+  const payload = await request('content')
+  return payload.sections
 }

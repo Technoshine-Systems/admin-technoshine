@@ -1,21 +1,45 @@
 import { useCallback, useEffect, useState } from 'react'
 import { getCounts } from '../services/api.js'
+import DatabaseTablePanel from './DatabaseTablePanel.jsx'
+import EmployeesPanel from './EmployeesPanel.jsx'
+import SocialReelsPanel from './SocialReelsPanel.jsx'
+
+const navigationItems = [
+  { key: 'overview', label: 'Overview', icon: '▦' },
+  { key: 'reels', label: 'Social Reels', icon: '▶' },
+  { key: 'employees', label: 'Employees', icon: '♙' },
+  { key: 'users', label: 'Users', icon: '♧' },
+  { key: 'galleryImages', label: 'Gallery Images', icon: '▧' },
+  { key: 'serviceImages', label: 'Service Images', icon: '▧' },
+  { key: 'servicePages', label: 'Service Pages', icon: '▤' },
+  { key: 'contentSections', label: 'Content Sections', icon: '≡' },
+]
 
 const metrics = [
-  { key: 'liveVisitors', label: 'Live visitors', detail: 'Active in the last 2 minutes' },
-  { key: 'totalVisits', label: 'Total visits', detail: 'Unique website visits' },
-  { key: 'pageViews', label: 'Page views', detail: 'All recorded page views' },
-  { key: 'employees', label: 'Team members', detail: 'Active employees' },
-  { key: 'services', label: 'Services', detail: 'Service pages' },
-  { key: 'galleryImages', label: 'Gallery images', detail: 'Published gallery items' },
-  { key: 'contentSections', label: 'Content sections', detail: 'Website sections' },
-  { key: 'testimonials', label: 'Testimonials', detail: 'Customer testimonials' },
+  { key: 'liveVisitors', label: 'Live visitors', detail: 'Active visitor_sessions (2 min)' },
+  { key: 'totalVisits', label: 'Total visits', detail: 'Unique visitor_events visits' },
+  { key: 'pageViews', label: 'Page views', detail: 'visitor_events page_view rows' },
+  { key: 'employees', label: 'Active employees', detail: 'Active rows in employees' },
+  { key: 'services', label: 'Service pages', detail: 'Rows in service_pages' },
+  { key: 'serviceImages', label: 'Service images', detail: 'Rows in service_images' },
+  { key: 'galleryImages', label: 'Gallery images', detail: 'Rows in gallery_images' },
+  { key: 'contentSections', label: 'Content sections', detail: 'Rows in content_sections' },
+  { key: 'reels', label: 'Social reels', detail: 'Rows in social_reels' },
+  { key: 'users', label: 'Users', detail: 'Accounts in users (admin only)' },
 ]
 
 function AdminDashboard({ session, notice, onLogout }) {
   const [counts, setCounts] = useState(null)
+  const [activeSection, setActiveSection] = useState('overview')
   const [error, setError] = useState('')
   const [isLoading, setIsLoading] = useState(true)
+  const activeSectionLabel = navigationItems.find((item) => item.key === activeSection)?.label || 'Overview'
+  const visibleNavigationItems = navigationItems.filter(
+    (item) => item.key !== 'users' || session.role === 'admin',
+  )
+  const visibleMetrics = metrics.filter(
+    (metric) => metric.key !== 'users' || session.role === 'admin',
+  )
 
   const refreshCounts = useCallback(async () => {
     setError('')
@@ -63,10 +87,20 @@ function AdminDashboard({ session, notice, onLogout }) {
         </a>
 
         <p className="nav-caption">WORKSPACE</p>
-        <div className="nav-item nav-item-active">
-          <span className="nav-icon" aria-hidden="true">▦</span>
-          Overview
-        </div>
+        <nav aria-label="Workspace" className="workspace-nav">
+          {visibleNavigationItems.map((item) => (
+            <button
+              aria-current={activeSection === item.key ? 'page' : undefined}
+              className={`nav-item${activeSection === item.key ? ' nav-item-active' : ''}`}
+              key={item.key}
+              onClick={() => setActiveSection(item.key)}
+              type="button"
+            >
+              <span className="nav-icon" aria-hidden="true">{item.icon}</span>
+              {item.label}
+            </button>
+          ))}
+        </nav>
 
         <div className="sidebar-bottom">
           <div className="user-avatar" aria-hidden="true">
@@ -85,53 +119,67 @@ function AdminDashboard({ session, notice, onLogout }) {
 
       <main className="dashboard-main">
         <header className="topbar">
-          <div className="breadcrumbs"><span>Workspace</span><span aria-hidden="true">/</span>Overview</div>
+          <div className="breadcrumbs">
+            <span>Workspace</span>
+            <span aria-hidden="true">/</span>
+            {activeSectionLabel}
+          </div>
           <span className="connection-status"><span aria-hidden="true" /> Connected to API</span>
         </header>
 
         <div className="dashboard-content">
           {notice && <div className="alert dashboard-alert" role="alert">{notice}</div>}
-          <section className="page-heading">
-            <div>
-              <p className="eyebrow">YOUR WEBSITE AT A GLANCE</p>
-              <h1>Overview</h1>
-              <p>Here’s what’s happening with your TechnoShine website.</p>
-            </div>
-            <button className="secondary-button" disabled={isLoading} onClick={refreshCounts} type="button">
-              <span aria-hidden="true">↻</span>
-              {isLoading ? 'Refreshing...' : 'Refresh'}
-            </button>
-          </section>
-
-          {error && (
-            <div className="alert dashboard-alert" role="alert">
-              {error}
-              <button className="alert-action" onClick={refreshCounts} type="button">Try again</button>
-            </div>
-          )}
-
-          <section aria-label="Website statistics" className="metrics-grid">
-            {metrics.map((metric, index) => (
-              <article className="metric-card" key={metric.key}>
-                <div className={`metric-icon metric-icon-${index % 4}`} aria-hidden="true">
-                  {['◉', '↗', '▤', '◇'][index % 4]}
+          {activeSection === 'overview' ? (
+            <>
+              <section className="page-heading">
+                <div>
+                  <p className="eyebrow">YOUR WEBSITE AT A GLANCE</p>
+                  <h1>Overview</h1>
+                  <p>Here’s what’s happening with your TechnoShine website.</p>
                 </div>
-                <p className="metric-label">{metric.label}</p>
-                <p aria-live="polite" className="metric-value">
-                  {isLoading ? <span className="skeleton" /> : (counts?.[metric.key] ?? '—').toLocaleString()}
-                </p>
-                <p className="metric-detail">{metric.detail}</p>
-              </article>
-            ))}
-          </section>
+                <button className="secondary-button" disabled={isLoading} onClick={refreshCounts} type="button">
+                  <span aria-hidden="true">↻</span>
+                  {isLoading ? 'Refreshing...' : 'Refresh'}
+                </button>
+              </section>
 
-          <section className="dashboard-note">
-            <span className="note-dot" aria-hidden="true" />
-            <div>
-              <strong>Admin dashboard is ready</strong>
-              <p>Statistics are loaded from your existing TechnoShine API.</p>
-            </div>
-          </section>
+              {error && (
+                <div className="alert dashboard-alert" role="alert">
+                  {error}
+                  <button className="alert-action" onClick={refreshCounts} type="button">Try again</button>
+                </div>
+              )}
+
+              <section aria-label="Website statistics" className="metrics-grid">
+                {visibleMetrics.map((metric, index) => (
+                  <article className="metric-card" key={metric.key}>
+                    <div className={`metric-icon metric-icon-${index % 4}`} aria-hidden="true">
+                      {['◉', '↗', '▤', '◇'][index % 4]}
+                    </div>
+                    <p className="metric-label">{metric.label}</p>
+                    <p aria-live="polite" className="metric-value">
+                      {isLoading ? <span className="skeleton" /> : (counts?.[metric.key] ?? '—').toLocaleString()}
+                    </p>
+                    <p className="metric-detail">{metric.detail}</p>
+                  </article>
+                ))}
+              </section>
+
+              <section className="dashboard-note">
+                <span className="note-dot" aria-hidden="true" />
+                <div>
+                  <strong>Admin dashboard is ready</strong>
+                  <p>Statistics are loaded from your existing TechnoShine API.</p>
+                </div>
+              </section>
+            </>
+          ) : activeSection === 'reels' ? (
+            <SocialReelsPanel />
+          ) : activeSection === 'employees' ? (
+            <EmployeesPanel />
+          ) : (
+            <DatabaseTablePanel key={activeSection} section={activeSection} />
+          )}
         </div>
       </main>
     </div>

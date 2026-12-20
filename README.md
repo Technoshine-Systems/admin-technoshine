@@ -1,21 +1,15 @@
 # TechnoShine Admin Portal
 
-A modern administration portal for TechnoShine Stonecare & Restoration. It is built with React and Vite and connects to a PHP API for authentication, password recovery, and website statistics.
+A modern administration portal for TechnoShine Stonecare & Restoration. It is built with React and Vite and connects to a PHP API for authentication, website statistics, Social Reels, and employee records.
 
 ## Features
 
 - Secure admin sign-in with remember-me support
 - PHP session-based authentication
-- Forgot-password and OTP verification flow
-- Short-lived, validated password-reset authorization
-- Website dashboard statistics:
-  - Live and total visitors
-  - Page views
-  - Employees
-  - Services
-  - Gallery images
-  - Content sections
-  - Testimonials
+- Overview statistics from the local database and visitor tracking tables
+- Social Reels management backed by the `social_reels` table
+- Employee management backed by the `employees` table
+- Read-only views for users (admins only), gallery images, service pages, service images, and content sections
 - Automatic session logout
 - Responsive React interface
 
@@ -38,7 +32,7 @@ admin-technoshine/
 │   └── api/
 │       └── admin.php       # PHP API and authentication endpoint
 ├── src/
-│   ├── components/         # Login, password reset, and dashboard UI
+│   ├── components/         # Login and dashboard UI
 │   ├── services/api.js     # API requests and session handling
 │   ├── App.jsx
 │   └── main.jsx
@@ -80,21 +74,23 @@ cd admin-technoshine
 npm install
 ```
 
-### 3. Configure the API URL
+### 3. Configure the local XAMPP API
 
-Copy the example environment file:
+Make sure the PHP API is available to XAMPP at:
+
+```text
+C:\xampp\htdocs\admin-technoshine\public\api\admin.php
+```
+
+If this repository is outside `C:\xampp\htdocs`, copy it there or configure an Apache alias. Start Apache and MySQL in the XAMPP Control Panel. The API's default database connection uses `127.0.0.1`, database `technosh_data`, user `root`, and a blank password.
+
+The local API URL is configured in `.env.local`:
 
 ```powershell
-Copy-Item .env.example .env.local
+API_PROXY_TARGET=http://localhost/admin-technoshine/public/api/admin.php
 ```
 
-Update `.env.local` if the API uses a different endpoint:
-
-```dotenv
-API_PROXY_TARGET=https://www.technoshineph.com/api/admin.php
-```
-
-The Vite development proxy forwards `/api/admin.php` requests to the configured `API_PROXY_TARGET`. This allows browser session cookies to work through the local Vite origin.
+The Vite development proxy forwards `/api/admin.php` requests to this local XAMPP endpoint. This allows browser session cookies to work through the local Vite origin. Change the URL if your XAMPP folder name or Apache port differs.
 
 Do not place database or SMTP passwords in `.env.local`, frontend source code, or Git.
 
@@ -130,7 +126,7 @@ Example `technoshine-db.php`:
 <?php
 return [
     'host' => '127.0.0.1',
-    'name' => 'technoshine_data',
+    'name' => 'technosh_data',
     'user' => 'database_username',
     'pass' => 'database_password',
 ];
@@ -145,7 +141,7 @@ return [
     'profiles' => [
         'local' => [
             'host' => '127.0.0.1',
-            'name' => 'technoshine_data',
+            'name' => 'technosh_data',
             'user' => 'root',
             'pass' => '',
         ],
@@ -335,9 +331,9 @@ A new password must:
 
 Check that:
 
-- PHP is enabled on the server
-- `API_PROXY_TARGET` is correct
-- `public/api/admin.php` was uploaded to `public_html/api/admin.php`
+- Apache is running in XAMPP
+- `API_PROXY_TARGET` points to the local XAMPP API
+- The API is accessible at `http://localhost/admin-technoshine/public/api/admin.php`
 
 ### Cannot connect to the database
 
@@ -358,10 +354,10 @@ Check:
 
 ### Vite cannot connect to the API
 
-Make sure `.env.local` contains the correct endpoint:
+Make sure `.env.local` contains the local XAMPP endpoint:
 
 ```dotenv
-API_PROXY_TARGET=https://www.technoshineph.com/api/admin.php
+API_PROXY_TARGET=http://localhost/admin-technoshine/public/api/admin.php
 ```
 
 Restart the Vite server after changing the environment file.
