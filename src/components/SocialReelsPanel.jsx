@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
-import { getReels, saveReels } from '../services/api.js'
+import { toast } from 'sonner'
+import { deleteReel, getReels, saveReel } from '../services/api.js'
+import { withNotification } from '../services/notifications.js'
 
 function createReel() {
   return {
@@ -7,11 +9,13 @@ function createReel() {
     title: '',
     href: '',
     isPublished: true,
+    isNew: true,
   }
 }
 
 function SocialReelsPanel() {
   const [reels, setReels] = useState([])
+  const [originalReels, setOriginalReels] = useState([])
   const [isLoading, setIsLoading] = useState(true)
   const [isSaving, setIsSaving] = useState(false)
   const [hasLoaded, setHasLoaded] = useState(false)
@@ -25,6 +29,7 @@ function SocialReelsPanel() {
       .then((loadedReels) => {
         if (active) {
           setReels(loadedReels)
+          setOriginalReels(loadedReels)
           setHasLoaded(true)
         }
       })
@@ -48,10 +53,15 @@ function SocialReelsPanel() {
     setIsLoading(true)
     setError('')
     try {
-      setReels(await getReels())
+      const loadedReels = await withNotification(
+        () => getReels(),
+        { loading: 'Loading social reels...', success: 'Social reels refreshed.' },
+      )
+      setReels(loadedReels)
+      setOriginalReels(loadedReels)
       setHasLoaded(true)
-    } catch (requestError) {
-      setError(requestError.message)
+    } catch {
+      return
     } finally {
       setIsLoading(false)
     }
@@ -83,7 +93,12 @@ function SocialReelsPanel() {
 
   async function handleSave(event) {
     event.preventDefault()
-    if (reels.length === 0 && !window.confirm('This will remove all social reels from the social_reels table. Continue?')) {
+    const retainedIds = new Set(reels.filter((reel) => !reel.isNew).map((reel) => reel.id))
+    const removedReels = originalReels.filter((reel) => !retainedIds.has(reel.id))
+    if (
+      removedReels.length > 0
+      && !window.confirm(`Permanently delete ${removedReels.length} social reel${removedReels.length === 1 ? '' : 's'}?`)
+    ) {
       return
     }
 
@@ -92,13 +107,23 @@ function SocialReelsPanel() {
     setStatus('')
 
     try {
-      await saveReels(reels.map((reel, index) => ({
-        ...reel,
-        sortOrder: index + 1,
-      })))
-      setStatus('Social reels saved to the database.')
-    } catch (requestError) {
-      setError(requestError.message)
+      const savedReels = await withNotification(async () => {
+        for (const [index, reel] of reels.entries()) {
+          await saveReel({ ...reel, sortOrder: index + 1 })
+        }
+        for (const reel of removedReels) {
+          await deleteReel(reel.id)
+        }
+        return getReels()
+      }, {
+        loading: 'Saving social reels...',
+        success: 'Social reels saved successfully.',
+      })
+      setReels(savedReels)
+      setOriginalReels(savedReels)
+      setStatus('Social reels saved successfully.')
+    } catch {
+      return
     } finally {
       setIsSaving(false)
     }
@@ -115,7 +140,10 @@ function SocialReelsPanel() {
         <button
           className="secondary-button"
           disabled={isLoading || !hasLoaded}
-          onClick={() => setReels((currentReels) => [...currentReels, createReel()])}
+          onClick={() => {
+            setReels((currentReels) => [...currentReels, createReel()])
+            toast.info('Reel added. Save changes to create it.')
+          }}
           type="button"
         >
           <span aria-hidden="true">＋</span>
@@ -208,6 +236,7 @@ function SocialReelsPanel() {
                         onClick={() => {
                           setReels((currentReels) => currentReels.filter((_, reelIndex) => reelIndex !== index))
                           setStatus('')
+                          toast.info('Reel removed from the list. Save changes to delete it.')
                         }}
                         type="button"
                       >

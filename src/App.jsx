@@ -1,59 +1,49 @@
 import { useEffect, useState } from 'react'
 import AdminDashboard from './components/AdminDashboard.jsx'
 import LoginPage from './components/LoginPage.jsx'
-import { getSession, login, logout } from './services/api.js'
+import { login, logout, restoreSession, setUnauthorizedHandler } from './services/api.js'
+import { withNotification } from './services/notifications.js'
 import './App.css'
 
 function App() {
-  const [session, setSession] = useState(null)
-  const [status, setStatus] = useState('checking')
-  const [notice, setNotice] = useState('')
+  const [initialSession] = useState(() => {
+    try {
+      return { session: restoreSession(), notice: '' }
+    } catch (error) {
+      return { session: null, notice: error.message }
+    }
+  })
+  const [session, setSession] = useState(initialSession.session)
+  const [notice, setNotice] = useState(initialSession.notice)
 
   useEffect(() => {
-    let active = true
-
-    getSession()
-      .then((currentSession) => {
-        if (active) {
-          setSession(currentSession)
-          setStatus('ready')
-        }
-      })
-      .catch((error) => {
-        if (active) {
-          setNotice(error.message)
-          setStatus('ready')
-        }
-      })
-
+    setUnauthorizedHandler((message) => {
+      setSession(null)
+      setNotice(message)
+    })
     return () => {
-      active = false
+      setUnauthorizedHandler(null)
     }
   }, [])
 
   async function handleLogin(credentials) {
-    const newSession = await login(credentials)
+    const user = await login(credentials)
     setNotice('')
-    setSession(newSession)
+    setSession(user)
   }
 
   async function handleLogout() {
     try {
-      await logout()
-      setSession(null)
+      await withNotification(() => logout(), {
+        loading: 'Signing out...',
+        success: 'Signed out successfully.',
+      })
       setNotice('')
-    } catch (error) {
-      setNotice(error.message)
+    } catch {
+      setNotice('')
+    } finally {
+      setSession(null)
     }
-  }
-
-  if (status === 'checking') {
-    return (
-      <main className="loading-screen" aria-live="polite">
-        <span className="brand-mark" aria-hidden="true">T</span>
-        <p>Connecting to TechnoShine...</p>
-      </main>
-    )
   }
 
   if (!session) {

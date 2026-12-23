@@ -596,6 +596,11 @@
   box-shadow: 0 0 0 3px #e4f5eb;
 }
 
+.connection-status-offline > span {
+  background: #d84f19;
+  box-shadow: 0 0 0 3px #fff0e8;
+}
+
 .dashboard-content {
   width: min(100%, 1120px);
   margin: 0 auto;
@@ -790,7 +795,8 @@
 }
 
 .admin-table input:not([type='checkbox']),
-.admin-table select {
+.admin-table select,
+.admin-table textarea {
   width: 100%;
   min-width: 110px;
   height: 35px;
@@ -802,8 +808,14 @@
   font: inherit;
 }
 
+.admin-table textarea {
+  min-height: 82px;
+  resize: vertical;
+}
+
 .admin-table input:focus,
-.admin-table select:focus {
+.admin-table select:focus,
+.admin-table textarea:focus {
   border-color: var(--orange);
   outline: 2px solid rgba(255, 107, 0, 0.12);
 }

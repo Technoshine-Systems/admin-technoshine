@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
+import { toast } from 'sonner'
 import { deleteEmployee, getEmployees, saveEmployee } from '../services/api.js'
+import { withNotification } from '../services/notifications.js'
 
 const orgGroups = [
   { value: 'board', label: 'Board' },
@@ -17,9 +19,13 @@ function createEmployee() {
     department: '',
     orgGroup: 'staff',
     reportsTo: '',
+    address: '',
+    emergencyContactName: '',
+    emergencyContactNumber: '',
     photoUrl: '',
+    signatureUrl: '',
+    status: 'active',
     isPublished: true,
-    deletedAt: null,
     isNew: true,
   }
 }
@@ -30,6 +36,7 @@ function EmployeesPanel() {
   const [savingId, setSavingId] = useState('')
   const [error, setError] = useState('')
   const [status, setStatus] = useState('')
+  const [hasLoaded, setHasLoaded] = useState(false)
 
   async function refreshEmployees() {
     setError('')
@@ -44,6 +51,7 @@ function EmployeesPanel() {
       .then((records) => {
         if (active) {
           setEmployees(records)
+          setHasLoaded(true)
         }
       })
       .catch((requestError) => {
@@ -87,12 +95,12 @@ function EmployeesPanel() {
       !employee.position.trim() ||
       !employee.department.trim()
     ) {
-      setError('Employee ID, name, position, and department are required.')
+      toast.error('Employee ID, name, position, and department are required.')
       return
     }
 
     if (employee.photoUrl && !URL.canParse(employee.photoUrl)) {
-      setError('Enter a valid photo URL.')
+      toast.error('Enter a valid photo URL.')
       return
     }
 
@@ -102,31 +110,42 @@ function EmployeesPanel() {
     setStatus('')
 
     try {
-      await saveEmployee({
-        ...employee,
-        deletedAt: employee.isPublished ? null : employee.deletedAt,
+      await withNotification(async () => {
+        await saveEmployee(employee)
+        await refreshEmployees()
+      }, {
+        loading: 'Saving employee...',
+        success: 'Employee saved successfully.',
       })
-      await refreshEmployees()
       setStatus(`${employee.name} saved to the employees table.`)
-    } catch (requestError) {
-      setError(requestError.message)
+    } catch {
+      return
     } finally {
       setSavingId('')
     }
   }
 
-  async function handleDeactivate(employee) {
+  async function handleDelete(employee) {
+    if (!window.confirm(`Permanently delete ${employee.name || employee.employeeId}?`)) {
+      return
+    }
+
     const employeeKey = employee.clientId || employee.id
     setSavingId(employeeKey)
     setError('')
     setStatus('')
 
     try {
-      await deleteEmployee({ id: employee.id, employeeId: employee.employeeId })
-      await refreshEmployees()
-      setStatus(`${employee.name} deactivated.`)
-    } catch (requestError) {
-      setError(requestError.message)
+      await withNotification(async () => {
+        await deleteEmployee(employee.id || employee.employeeId)
+        await refreshEmployees()
+      }, {
+        loading: 'Deleting employee...',
+        success: 'Employee deleted successfully.',
+      })
+      setStatus(`${employee.name} deleted.`)
+    } catch {
+      return
     } finally {
       setSavingId('')
     }
@@ -142,8 +161,11 @@ function EmployeesPanel() {
         </div>
         <button
           className="secondary-button"
-          disabled={isLoading}
-          onClick={() => setEmployees((currentEmployees) => [...currentEmployees, createEmployee()])}
+          disabled={isLoading || !hasLoaded}
+          onClick={() => {
+            setEmployees((currentEmployees) => [...currentEmployees, createEmployee()])
+            toast.info('Employee form added. Save it to create the record.')
+          }}
           type="button"
         >
           <span aria-hidden="true">＋</span>
@@ -167,7 +189,11 @@ function EmployeesPanel() {
                 <th scope="col">Department</th>
                 <th scope="col">Group</th>
                 <th scope="col">Reports to</th>
+                <th scope="col">Address</th>
+                <th scope="col">Emergency contact</th>
+                <th scope="col">Emergency number</th>
                 <th scope="col">Photo URL</th>
+                <th scope="col">Signature URL</th>
                 <th scope="col">Active</th>
                 <th scope="col">Actions</th>
               </tr>
@@ -236,11 +262,44 @@ function EmployeesPanel() {
                     </td>
                     <td>
                       <input
+                        aria-label="Address"
+                        maxLength={500}
+                        onChange={(event) => updateEmployee(employeeKey, { address: event.target.value })}
+                        value={employee.address || ''}
+                      />
+                    </td>
+                    <td>
+                      <input
+                        aria-label="Emergency contact name"
+                        maxLength={190}
+                        onChange={(event) => updateEmployee(employeeKey, { emergencyContactName: event.target.value })}
+                        value={employee.emergencyContactName || ''}
+                      />
+                    </td>
+                    <td>
+                      <input
+                        aria-label="Emergency contact number"
+                        maxLength={50}
+                        onChange={(event) => updateEmployee(employeeKey, { emergencyContactNumber: event.target.value })}
+                        value={employee.emergencyContactNumber || ''}
+                      />
+                    </td>
+                    <td>
+                      <input
                         aria-label="Photo URL"
                         maxLength={500}
                         onChange={(event) => updateEmployee(employeeKey, { photoUrl: event.target.value })}
                         type="url"
                         value={employee.photoUrl}
+                      />
+                    </td>
+                    <td>
+                      <input
+                        aria-label="Signature URL"
+                        maxLength={500}
+                        onChange={(event) => updateEmployee(employeeKey, { signatureUrl: event.target.value })}
+                        type="url"
+                        value={employee.signatureUrl || ''}
                       />
                     </td>
                     <td className="table-checkbox-cell">
@@ -263,11 +322,11 @@ function EmployeesPanel() {
                       {!employee.isNew && (
                         <button
                           className="table-remove-button"
-                          disabled={isSaving || !employee.isPublished}
-                          onClick={() => handleDeactivate(employee)}
+                          disabled={isSaving}
+                          onClick={() => handleDelete(employee)}
                           type="button"
                         >
-                          Deactivate
+                          Delete
                         </button>
                       )}
                     </td>
@@ -276,7 +335,7 @@ function EmployeesPanel() {
               })}
               {employees.length === 0 && (
                 <tr>
-                  <td className="table-empty-state" colSpan="9">No employee records found.</td>
+                  <td className="table-empty-state" colSpan="13">No employee records found.</td>
                 </tr>
               )}
             </tbody>

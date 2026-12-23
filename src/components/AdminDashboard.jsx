@@ -3,6 +3,7 @@ import { getCounts } from '../services/api.js'
 import DatabaseTablePanel from './DatabaseTablePanel.jsx'
 import EmployeesPanel from './EmployeesPanel.jsx'
 import SocialReelsPanel from './SocialReelsPanel.jsx'
+import { withNotification } from '../services/notifications.js'
 
 const navigationItems = [
   { key: 'overview', label: 'Overview', icon: '▦' },
@@ -16,8 +17,8 @@ const navigationItems = [
 ]
 
 const metrics = [
-  { key: 'liveVisitors', label: 'Live visitors', detail: 'Active visitor_sessions (2 min)' },
-  { key: 'totalVisits', label: 'Total visits', detail: 'Unique visitor_events visits' },
+  { key: 'liveVisitors', label: 'Visitor sessions', detail: 'Rows in visitor_sessions' },
+  { key: 'totalVisits', label: 'Visitor events', detail: 'Rows in visitor_events' },
   { key: 'pageViews', label: 'Page views', detail: 'visitor_events page_view rows' },
   { key: 'employees', label: 'Active employees', detail: 'Active rows in employees' },
   { key: 'services', label: 'Service pages', detail: 'Rows in service_pages' },
@@ -34,32 +35,42 @@ function AdminDashboard({ session, notice, onLogout }) {
   const [error, setError] = useState('')
   const [isLoading, setIsLoading] = useState(true)
   const activeSectionLabel = navigationItems.find((item) => item.key === activeSection)?.label || 'Overview'
+  const isAdmin = (session.role || '').toLowerCase() === 'admin'
   const visibleNavigationItems = navigationItems.filter(
-    (item) => item.key !== 'users' || session.role === 'admin',
+    (item) => item.key !== 'users' || isAdmin,
   )
   const visibleMetrics = metrics.filter(
-    (metric) => metric.key !== 'users' || session.role === 'admin',
+    (metric) => !['users', 'liveVisitors', 'totalVisits', 'pageViews'].includes(metric.key) || isAdmin,
   )
 
-  const refreshCounts = useCallback(async () => {
+  const refreshCounts = useCallback(async ({ notify = false } = {}) => {
     setError('')
     setIsLoading(true)
     try {
-      setCounts(await getCounts())
+      const currentCounts = notify
+        ? await withNotification(() => getCounts(isAdmin), {
+          loading: 'Refreshing dashboard...',
+          success: 'Dashboard refreshed.',
+        })
+        : await getCounts(isAdmin)
+      setCounts(currentCounts)
     } catch (requestError) {
-      setError(requestError.message)
+      if (!notify) {
+        setError(requestError.message)
+      }
     } finally {
       setIsLoading(false)
     }
-  }, [])
+  }, [isAdmin])
 
   useEffect(() => {
     let active = true
 
-    getCounts()
+    getCounts(isAdmin)
       .then((currentCounts) => {
         if (active) {
           setCounts(currentCounts)
+          setError('')
         }
       })
       .catch((requestError) => {
@@ -76,7 +87,7 @@ function AdminDashboard({ session, notice, onLogout }) {
     return () => {
       active = false
     }
-  }, [])
+  }, [isAdmin])
 
   return (
     <div className="admin-layout">
@@ -107,7 +118,7 @@ function AdminDashboard({ session, notice, onLogout }) {
             {(session.email || 'A').charAt(0).toUpperCase()}
           </div>
           <div className="user-info">
-            <strong>Administrator</strong>
+            <strong>{isAdmin ? 'Administrator' : 'Editor'}</strong>
             <span>{session.email}</span>
           </div>
           <button className="logout-button" onClick={onLogout} title="Sign out" type="button">
@@ -124,7 +135,10 @@ function AdminDashboard({ session, notice, onLogout }) {
             <span aria-hidden="true">/</span>
             {activeSectionLabel}
           </div>
-          <span className="connection-status"><span aria-hidden="true" /> Connected to API</span>
+          <span className={`connection-status${error ? ' connection-status-offline' : ''}`}>
+            <span aria-hidden="true" />
+            {isLoading ? 'Connecting to API' : error ? 'API unavailable' : 'Connected to API'}
+          </span>
         </header>
 
         <div className="dashboard-content">
@@ -137,7 +151,12 @@ function AdminDashboard({ session, notice, onLogout }) {
                   <h1>Overview</h1>
                   <p>Here’s what’s happening with your TechnoShine website.</p>
                 </div>
-                <button className="secondary-button" disabled={isLoading} onClick={refreshCounts} type="button">
+                <button
+                  className="secondary-button"
+                  disabled={isLoading}
+                  onClick={() => refreshCounts({ notify: true })}
+                  type="button"
+                >
                   <span aria-hidden="true">↻</span>
                   {isLoading ? 'Refreshing...' : 'Refresh'}
                 </button>
@@ -146,7 +165,7 @@ function AdminDashboard({ session, notice, onLogout }) {
               {error && (
                 <div className="alert dashboard-alert" role="alert">
                   {error}
-                  <button className="alert-action" onClick={refreshCounts} type="button">Try again</button>
+                  <button className="alert-action" onClick={() => refreshCounts({ notify: true })} type="button">Try again</button>
                 </div>
               )}
 

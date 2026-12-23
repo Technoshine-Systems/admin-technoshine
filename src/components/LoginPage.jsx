@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import technoshineLogo from '../assets/technoshine-white.png'
+import { withNotification } from '../services/notifications.js'
 
 const rememberedEmailKey = 'technoshine_admin_email'
 
@@ -70,10 +71,13 @@ function LoginPage({ onLogin, connectionNotice }) {
     setIsSubmitting(true)
 
     try {
-      await onLogin({ email, password, remember })
+      await withNotification(
+        () => onLogin({ email, password, remember }),
+        { loading: 'Signing in...', success: 'Signed in successfully.' },
+      )
       saveEmailPreference(email, remember)
-    } catch (loginError) {
-      toast.error(loginError.message)
+    } catch {
+      return
     } finally {
       setIsSubmitting(false)
     }
@@ -157,7 +161,7 @@ function LoginPage({ onLogin, connectionNotice }) {
                   onChange={handleRememberChange}
                   type="checkbox"
                 />
-                <span>Remember me</span>
+                <span>Remember email address</span>
               </label>
             </div>
 
