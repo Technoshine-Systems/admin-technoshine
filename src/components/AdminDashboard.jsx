@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { getCounts } from '../services/api.js'
+import ActivityLogPanel from './ActivityLogPanel.jsx'
 import DatabaseTablePanel from './DatabaseTablePanel.jsx'
 import EmployeesPanel from './EmployeesPanel.jsx'
 import SocialReelsPanel from './SocialReelsPanel.jsx'
@@ -9,11 +10,12 @@ const navigationItems = [
   { key: 'overview', label: 'Overview', icon: '▦' },
   { key: 'reels', label: 'Social Reels', icon: '▶' },
   { key: 'employees', label: 'Employees', icon: '♙' },
-  { key: 'users', label: 'Users', icon: '♧' },
+  { key: 'users', label: 'Users', icon: '♧', adminOnly: true },
   { key: 'galleryImages', label: 'Gallery Images', icon: '▧' },
   { key: 'serviceImages', label: 'Service Images', icon: '▧' },
   { key: 'servicePages', label: 'Service Pages', icon: '▤' },
   { key: 'contentSections', label: 'Content Sections', icon: '≡' },
+  { key: 'activityLog', label: 'Activity Log', icon: '◷', adminOnly: true },
 ]
 
 const metrics = [
@@ -34,11 +36,11 @@ function AdminDashboard({ session, notice, onLogout }) {
   const [activeSection, setActiveSection] = useState('overview')
   const [error, setError] = useState('')
   const [isLoading, setIsLoading] = useState(true)
-  const activeSectionLabel = navigationItems.find((item) => item.key === activeSection)?.label || 'Overview'
   const isAdmin = (session.role || '').toLowerCase() === 'admin'
   const visibleNavigationItems = navigationItems.filter(
-    (item) => item.key !== 'users' || isAdmin,
+    (item) => !item.adminOnly || isAdmin,
   )
+  const activeSectionLabel = visibleNavigationItems.find((item) => item.key === activeSection)?.label || 'Overview'
   const visibleMetrics = metrics.filter(
     (metric) => !['users', 'liveVisitors', 'totalVisits', 'pageViews'].includes(metric.key) || isAdmin,
   )
@@ -196,6 +198,8 @@ function AdminDashboard({ session, notice, onLogout }) {
             <SocialReelsPanel />
           ) : activeSection === 'employees' ? (
             <EmployeesPanel />
+          ) : activeSection === 'activityLog' ? (
+            isAdmin ? <ActivityLogPanel /> : null
           ) : (
             <DatabaseTablePanel key={activeSection} section={activeSection} />
           )}

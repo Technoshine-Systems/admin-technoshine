@@ -71,8 +71,12 @@ async function request(path, { method = 'GET', body, authenticated = true } = {}
   }
 
   if (body !== undefined) {
-    headers['Content-Type'] = 'application/json'
-    options.body = JSON.stringify(body)
+    if (body instanceof FormData) {
+      options.body = body
+    } else {
+      headers['Content-Type'] = 'application/json'
+      options.body = JSON.stringify(body)
+    }
   }
 
   let response
@@ -213,26 +217,42 @@ export function getEmployees() {
     emergencyContactName: employee.emergency_contact_name ?? employee.emergencyContactName ?? '',
     emergencyContactNumber: employee.emergency_contact_number ?? employee.emergencyContactNumber ?? '',
     photoUrl: employee.photo_url ?? employee.photoUrl ?? '',
-    signatureUrl: employee.signature_url ?? employee.signatureUrl ?? '',
     isPublished: String(employee.status ?? '').toLowerCase() === 'active',
     isNew: false,
   })))
 }
 
-export function saveEmployee(employee) {
+export async function saveEmployee(employee) {
   const record = {
     employee_id: employee.employeeId,
     name: employee.name,
     position: employee.position,
     department: employee.department,
     org_group: employee.orgGroup,
-    reports_to_employee_id: employee.reportsTo,
+    reports_to_employee_id: String(employee.reportsTo ?? '').trim() || null,
     address: employee.address || '',
     emergency_contact_name: employee.emergencyContactName || '',
     emergency_contact_number: employee.emergencyContactNumber || '',
     photo_url: employee.photoUrl || '',
-    signature_url: employee.signatureUrl || '',
     status: employee.isPublished ? 'active' : 'inactive',
+  }
+
+  if (employee.photoFile instanceof File) {
+    const formData = new FormData()
+    for (const [key, value] of Object.entries(record)) {
+      if (key !== 'photo_url') {
+        formData.append(key, value === null || value === undefined ? '' : String(value))
+      }
+    }
+    formData.append('image', employee.photoFile)
+
+    if (employee.isNew || !employee.id) {
+      return create('employees', formData)
+    }
+    return dataFrom(await request(`employees/${encodeURIComponent(employee.id)}`, {
+      method: 'POST',
+      body: formData,
+    }), 'employees')
   }
 
   if (employee.isNew || !employee.id) {
@@ -247,6 +267,10 @@ export function deleteEmployee(id) {
 
 export function getUsers() {
   return list('users')
+}
+
+export function getAuditLogs() {
+  return list('audit-logs')
 }
 
 export function createUser(user) {
@@ -265,7 +289,13 @@ export function createGalleryImage(image) {
   return create('gallery-images', image)
 }
 
-export function updateGalleryImage(id, image) {
+export async function updateGalleryImage(id, image) {
+  if (image instanceof FormData) {
+    return dataFrom(await request(`gallery-images/${encodeURIComponent(id)}`, {
+      method: 'POST',
+      body: image,
+    }), 'gallery-images')
+  }
   return update('gallery-images', id, image)
 }
 
@@ -281,7 +311,13 @@ export function createServiceImage(image) {
   return create('service-images', image)
 }
 
-export function updateServiceImage(id, image) {
+export async function updateServiceImage(id, image) {
+  if (image instanceof FormData) {
+    return dataFrom(await request(`service-images/${encodeURIComponent(id)}`, {
+      method: 'POST',
+      body: image,
+    }), 'service-images')
+  }
   return update('service-images', id, image)
 }
 

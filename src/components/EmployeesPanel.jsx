@@ -23,7 +23,7 @@ function createEmployee() {
     emergencyContactName: '',
     emergencyContactNumber: '',
     photoUrl: '',
-    signatureUrl: '',
+    photoFile: null,
     status: 'active',
     isPublished: true,
     isNew: true,
@@ -99,8 +99,8 @@ function EmployeesPanel() {
       return
     }
 
-    if (employee.photoUrl && !URL.canParse(employee.photoUrl)) {
-      toast.error('Enter a valid photo URL.')
+    if (employee.photoFile instanceof File && employee.photoFile.size > 10 * 1024 * 1024) {
+      toast.error('The employee photo must not exceed 10 MB.')
       return
     }
 
@@ -192,8 +192,7 @@ function EmployeesPanel() {
                 <th scope="col">Address</th>
                 <th scope="col">Emergency contact</th>
                 <th scope="col">Emergency number</th>
-                <th scope="col">Photo URL</th>
-                <th scope="col">Signature URL</th>
+                <th scope="col">Photo upload</th>
                 <th scope="col">Active</th>
                 <th scope="col">Actions</th>
               </tr>
@@ -254,9 +253,10 @@ function EmployeesPanel() {
                     </td>
                     <td>
                       <input
-                        aria-label="Reports to employee ID"
+                        aria-label="Reports to employee ID (optional)"
                         maxLength={30}
                         onChange={(event) => updateEmployee(employeeKey, { reportsTo: event.target.value })}
+                        placeholder="Optional employee ID"
                         value={employee.reportsTo}
                       />
                     </td>
@@ -286,20 +286,12 @@ function EmployeesPanel() {
                     </td>
                     <td>
                       <input
-                        aria-label="Photo URL"
-                        maxLength={500}
-                        onChange={(event) => updateEmployee(employeeKey, { photoUrl: event.target.value })}
-                        type="url"
-                        value={employee.photoUrl}
-                      />
-                    </td>
-                    <td>
-                      <input
-                        aria-label="Signature URL"
-                        maxLength={500}
-                        onChange={(event) => updateEmployee(employeeKey, { signatureUrl: event.target.value })}
-                        type="url"
-                        value={employee.signatureUrl || ''}
+                        accept="image/jpeg,image/png,image/gif,image/webp"
+                        aria-label="Employee photo upload"
+                        onChange={(event) => updateEmployee(employeeKey, {
+                          photoFile: event.target.files?.[0] ?? null,
+                        })}
+                        type="file"
                       />
                     </td>
                     <td className="table-checkbox-cell">
@@ -335,7 +327,7 @@ function EmployeesPanel() {
               })}
               {employees.length === 0 && (
                 <tr>
-                  <td className="table-empty-state" colSpan="13">No employee records found.</td>
+                  <td className="table-empty-state" colSpan="12">No employee records found.</td>
                 </tr>
               )}
             </tbody>

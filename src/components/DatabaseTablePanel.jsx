@@ -58,6 +58,13 @@ const tableViews = {
     fields: [
       { key: 'id', label: 'ID', required: true },
       { key: 'title', label: 'Title', required: true },
+      {
+        key: 'image_file',
+        label: 'Image file',
+        required: true,
+        type: 'file',
+        accept: 'image/jpeg,image/png,image/gif,image/webp',
+      },
       { key: 'location', label: 'Location' },
       { key: 'image_url', label: 'Image URL', required: true },
       { key: 'alt_text', label: 'Alt text' },
@@ -103,8 +110,15 @@ const tableViews = {
     load: getServiceImages,
     id: (row) => row.id,
     fields: [
-      { key: 'service_slug', label: 'Service slug', required: true },
-      { key: 'image_url', label: 'Image URL', required: true },
+      { key: 'service_slug', label: 'Service', required: true, type: 'select' },
+      {
+        key: 'image_file',
+        label: 'Image file',
+        required: true,
+        type: 'file',
+        accept: 'image/jpeg,image/png,image/gif,image/webp',
+      },
+      { key: 'image_url', label: 'Image URL', required: true, type: 'url' },
       { key: 'alt_text', label: 'Alt text' },
       { key: 'caption', label: 'Caption' },
       { key: 'sort_order', label: 'Order', type: 'number' },
@@ -146,6 +160,36 @@ function createRecord(view, fields = view.fields ?? view.createFields) {
   ]))
 }
 
+function getEditableRecord(section, record) {
+  if (section !== 'serviceImages') {
+    return { ...record }
+  }
+
+  return {
+    ...record,
+    service_slug: record.service_slug ?? record.serviceSlug ?? '',
+    image_url: record.image_url ?? record.imageUrl ?? '',
+    alt_text: record.alt_text ?? record.altText ?? '',
+    sort_order: record.sort_order ?? record.sortOrder ?? 0,
+  }
+}
+
+function getFormFields(section, fields, isEditing) {
+  if (section === 'serviceImages') {
+    return fields.filter(({ key }) =>
+      key !== 'image_url' && (isEditing || key !== 'sort_order'),
+    )
+  }
+
+  if (section === 'galleryImages') {
+    return fields.filter(({ key }) => (isEditing
+      ? !['image_url', 'sort_order', 'is_hero'].includes(key)
+      : !['id', 'location', 'image_url', 'sort_order', 'is_hero'].includes(key)))
+  }
+
+  return fields
+}
+
 function getOperations(section) {
   return {
     galleryImages: [createGalleryImage, updateGalleryImage, deleteGalleryImage],
@@ -167,6 +211,8 @@ function DatabaseTablePanel({ section }) {
   const [reloadKey, setReloadKey] = useState(0)
   const [editing, setEditing] = useState(null)
   const [hasLoaded, setHasLoaded] = useState(false)
+  const [services, setServices] = useState([])
+  const [isLoadingServices, setIsLoadingServices] = useState(section === 'serviceImages')
 
   useEffect(() => {
     let active = true
@@ -193,6 +239,34 @@ function DatabaseTablePanel({ section }) {
       active = false
     }
   }, [view, reloadKey])
+
+  useEffect(() => {
+    if (section !== 'serviceImages') {
+      return undefined
+    }
+
+    let active = true
+    getServices()
+      .then((loadedServices) => {
+        if (active) {
+          setServices(loadedServices)
+        }
+      })
+      .catch((requestError) => {
+        if (active) {
+          setError(requestError.message)
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setIsLoadingServices(false)
+        }
+      })
+
+    return () => {
+      active = false
+    }
+  }, [section])
 
   function reload() {
     setIsLoading(true)
@@ -230,9 +304,13 @@ function DatabaseTablePanel({ section }) {
     const operations = createOnly ? null : getOperations(section)
     const createRecordRequest = createOnly ? view.create : operations?.[0]
     const updateRecordRequest = operations?.[1]
-    const fields = createOnly ? view.createFields : view.fields
+    const fields = getFormFields(
+      section,
+      createOnly ? view.createFields : view.fields,
+      Boolean(editing.original),
+    )
     const id = editing.original ? view.id(editing.original) : null
-    const record = Object.fromEntries(fields.filter(({ key }) =>
+    const record = Object.fromEntries(fields.filter(({ type }) => type !== 'file').filter(({ key }) =>
       !(editing.original && key === view.primaryField),
     ).map(({ key }) => [
       key,
@@ -251,6 +329,77 @@ function DatabaseTablePanel({ section }) {
           } catch {
             throw new Error('Body JSON must contain valid JSON.')
           }
+        }
+
+        if (section === 'galleryImages' && !editing.original) {
+          const imageFile = editing.record.image_file
+          if (!(imageFile instanceof File)) {
+            throw new Error('Choose an image file to upload.')
+          }
+          if (imageFile.size > 10 * 1024 * 1024) {
+            throw new Error('The image file must not exceed 10 MB.')
+          }
+          const formData = new FormData()
+          formData.append('title', record.title)
+          formData.append('image', imageFile)
+          formData.append('alt_text', String(record.alt_text ?? ''))
+          formData.append('is_featured', record.is_featured ? '1' : '0')
+          formData.append('is_published', record.is_published ? '1' : '0')
+          await createRecordRequest(formData)
+          return
+        }
+
+        if (section === 'galleryImages' && editing.original && editing.record.image_file instanceof File) {
+          const imageFile = editing.record.image_file
+          if (imageFile.size > 10 * 1024 * 1024) {
+            throw new Error('The image file must not exceed 10 MB.')
+          }
+          const formData = new FormData()
+          formData.append('image', imageFile)
+          for (const [field, value] of Object.entries(record)) {
+            formData.append(field, typeof value === 'boolean' ? (value ? '1' : '0') : String(value ?? ''))
+          }
+          await updateRecordRequest(id, formData)
+          return
+        }
+
+        if (section === 'serviceImages' && !editing.original) {
+          const imageFile = editing.record.image_file
+          if (!(imageFile instanceof File)) {
+            throw new Error('Choose an image file to upload.')
+          }
+          if (!services.some((service) => service.slug === record.service_slug)) {
+            throw new Error('Choose a service that already exists before uploading its image.')
+          }
+          if (imageFile.size > 10 * 1024 * 1024) {
+            throw new Error('The image file must not exceed 10 MB.')
+          }
+          const formData = new FormData()
+          formData.append('service_slug', record.service_slug)
+          formData.append('image', imageFile)
+          for (const field of ['alt_text', 'caption']) {
+            formData.append(field, String(record[field] ?? ''))
+          }
+          await createRecordRequest(formData)
+          return
+        }
+
+        if (section === 'serviceImages' && editing.original && editing.record.image_file instanceof File) {
+          const imageFile = editing.record.image_file
+          if (!services.some((service) => service.slug === record.service_slug)) {
+            throw new Error('Choose a service that already exists before uploading its image.')
+          }
+          if (imageFile.size > 10 * 1024 * 1024) {
+            throw new Error('The image file must not exceed 10 MB.')
+          }
+          const formData = new FormData()
+          formData.append('service_slug', record.service_slug)
+          formData.append('image', imageFile)
+          for (const field of ['alt_text', 'caption', 'sort_order']) {
+            formData.append(field, String(record[field] ?? ''))
+          }
+          await updateRecordRequest(id, formData)
+          return
         }
 
         if (createOnly) {
@@ -317,16 +466,25 @@ function DatabaseTablePanel({ section }) {
           {(editable || creatable) && (
             <button
               className="secondary-button"
-              disabled={isLoading || !hasLoaded || Boolean(editing)}
+              disabled={
+                isLoading
+                || Boolean(editing)
+                || (section === 'serviceImages' && (isLoadingServices || services.length === 0))
+              }
               onClick={() => setEditing({
-                record: createRecord(view),
+                record: {
+                  ...createRecord(view),
+                  ...(section === 'serviceImages' ? { service_slug: services[0]?.slug ?? '' } : {}),
+                },
                 original: null,
                 createOnly: creatable && !editable,
               })}
               type="button"
             >
               <span aria-hidden="true">＋</span>
-              Add {section === 'users' ? 'User' : view.title.slice(0, -1)}
+              {section === 'serviceImages' && isLoadingServices
+                ? 'Loading services...'
+                : `Add ${section === 'users' ? 'User' : view.title.slice(0, -1)}`}
             </button>
           )}
           <button className="secondary-button" disabled={isLoading} onClick={refreshRecords} type="button">
@@ -338,22 +496,43 @@ function DatabaseTablePanel({ section }) {
 
       {error && <div className="alert dashboard-alert" role="alert">{error}</div>}
       {status && <p className="table-status" role="status">{status}</p>}
+      {section === 'serviceImages' && !isLoadingServices && !error && services.length === 0 && (
+        <div className="alert dashboard-alert" role="alert">
+          Add a service page before uploading an image for it.
+        </div>
+      )}
 
       {editing && (
         <form className="table-scroll" onSubmit={saveRecord}>
           <table className="admin-table">
             <thead>
               <tr>
-                {(editing.createOnly ? view.createFields : view.fields).map((field) => (
+                {getFormFields(
+                  section,
+                  editing.createOnly ? view.createFields : view.fields,
+                  Boolean(editing.original),
+                ).map((field) => (
                   <th key={field.key} scope="col">{field.label}</th>
                 ))}
               </tr>
             </thead>
             <tbody>
               <tr>
-                {(editing.createOnly ? view.createFields : view.fields).map((field) => (
+                {getFormFields(
+                  section,
+                  editing.createOnly ? view.createFields : view.fields,
+                  Boolean(editing.original),
+                ).map((field) => (
                   <td key={field.key}>
-                    {field.type === 'checkbox' ? (
+                    {field.type === 'file' ? (
+                      <input
+                        accept={field.accept}
+                        aria-label={field.label}
+                        onChange={(event) => updateField(field.key, event.target.files?.[0] ?? null)}
+                        required={field.required && !editing.original}
+                        type="file"
+                      />
+                    ) : field.type === 'checkbox' ? (
                       <input
                         aria-label={field.label}
                         checked={Boolean(editing.record[field.key])}
@@ -367,7 +546,12 @@ function DatabaseTablePanel({ section }) {
                         required={field.required}
                         value={editing.record[field.key] ?? ''}
                       >
-                        {field.options.map((option) => (
+                        {(field.key === 'service_slug'
+                          ? services.map((service) => ({
+                            value: service.slug,
+                            label: service.title || service.slug,
+                          }))
+                          : field.options).map((option) => (
                           <option key={option.value} value={option.value}>{option.label}</option>
                         ))}
                       </select>
@@ -450,7 +634,7 @@ function DatabaseTablePanel({ section }) {
                       <button
                         className="table-save-button"
                         disabled={!hasLoaded || Boolean(editing) || isSaving}
-                        onClick={() => setEditing({ record: { ...record }, original: record })}
+                        onClick={() => setEditing({ record: getEditableRecord(section, record), original: record })}
                         type="button"
                       >
                         Edit
