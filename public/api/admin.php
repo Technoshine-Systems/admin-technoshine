@@ -391,11 +391,11 @@ function requireUser(PDO $pdo): array
     return $user;
 }
 
-function requireAdmin(PDO $pdo): array
+function requireAdminOrSuperadmin(PDO $pdo): array
 {
     $user = requireUser($pdo);
-    if (($user['role'] ?? '') !== 'admin') {
-        respond(403, ['ok' => false, 'message' => 'Administrator access is required.']);
+    if (!in_array(strtolower((string)($user['role'] ?? '')), ['admin', 'superadmin'], true)) {
+        respond(403, ['ok' => false, 'message' => 'Administrator or superadmin access is required.']);
     }
 
     return $user;
@@ -1682,7 +1682,7 @@ try {
     }
 
     if ($action === 'users' && $method === 'GET') {
-        requireAdmin($pdo);
+        requireAdminOrSuperadmin($pdo);
         $rows = $pdo->query(
             'SELECT id, email, role, created_at FROM users ORDER BY email ASC'
         )->fetchAll();
@@ -2547,7 +2547,7 @@ try {
             'tabletVisits' => $deviceVisits['tablet'],
             'unknownDeviceVisits' => $deviceVisits['unknown'],
         ];
-        if (($user['role'] ?? '') === 'admin') {
+        if (in_array(strtolower((string)($user['role'] ?? '')), ['admin', 'superadmin'], true)) {
             $counts['users'] = (int)$pdo->query('SELECT COUNT(*) FROM users')->fetchColumn();
         }
         respond(200, ['ok' => true, 'counts' => $counts]);

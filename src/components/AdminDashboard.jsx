@@ -10,7 +10,7 @@ const navigationItems = [
   { key: 'overview', label: 'Overview', icon: '▦' },
   { key: 'reels', label: 'Social Reels', icon: '▶' },
   { key: 'employees', label: 'Employees', icon: '♙' },
-  { key: 'users', label: 'Users', icon: '♧', adminOnly: true },
+  { key: 'users', label: 'Users', icon: '♧', usersAccess: true },
   { key: 'galleryImages', label: 'Gallery Images', icon: '▧' },
   { key: 'serviceImages', label: 'Service Images', icon: '▧' },
   { key: 'servicePages', label: 'Service Pages', icon: '▤' },
@@ -28,7 +28,7 @@ const metrics = [
   { key: 'galleryImages', label: 'Gallery images', detail: 'Rows in gallery_images' },
   { key: 'contentSections', label: 'Content sections', detail: 'Rows in content_sections' },
   { key: 'reels', label: 'Social reels', detail: 'Rows in social_reels' },
-  { key: 'users', label: 'Users', detail: 'Accounts in users (admin only)' },
+  { key: 'users', label: 'Users', detail: 'Accounts in users (admin and superadmin)' },
 ]
 
 function AdminDashboard({ session, notice, onLogout }) {
@@ -37,12 +37,16 @@ function AdminDashboard({ session, notice, onLogout }) {
   const [error, setError] = useState('')
   const [isLoading, setIsLoading] = useState(true)
   const isAdmin = (session.role || '').toLowerCase() === 'admin'
+  const isSuperadmin = (session.role || '').toLowerCase() === 'superadmin'
+  const canAccessUsers = isAdmin || isSuperadmin
   const visibleNavigationItems = navigationItems.filter(
-    (item) => !item.adminOnly || isAdmin,
+    (item) => item.usersAccess ? canAccessUsers : !item.adminOnly || isAdmin,
   )
   const activeSectionLabel = visibleNavigationItems.find((item) => item.key === activeSection)?.label || 'Overview'
   const visibleMetrics = metrics.filter(
-    (metric) => !['users', 'liveVisitors', 'totalVisits', 'pageViews'].includes(metric.key) || isAdmin,
+    (metric) => metric.key === 'users'
+      ? canAccessUsers
+      : !['liveVisitors', 'totalVisits', 'pageViews'].includes(metric.key) || isAdmin,
   )
 
   const refreshCounts = useCallback(async ({ notify = false } = {}) => {
@@ -50,11 +54,11 @@ function AdminDashboard({ session, notice, onLogout }) {
     setIsLoading(true)
     try {
       const currentCounts = notify
-        ? await withNotification(() => getCounts(isAdmin), {
+        ? await withNotification(() => getCounts(isAdmin, canAccessUsers), {
           loading: 'Refreshing dashboard...',
           success: 'Dashboard refreshed.',
         })
-        : await getCounts(isAdmin)
+        : await getCounts(isAdmin, canAccessUsers)
       setCounts(currentCounts)
     } catch (requestError) {
       if (!notify) {
@@ -63,12 +67,12 @@ function AdminDashboard({ session, notice, onLogout }) {
     } finally {
       setIsLoading(false)
     }
-  }, [isAdmin])
+  }, [isAdmin, canAccessUsers])
 
   useEffect(() => {
     let active = true
 
-    getCounts(isAdmin)
+    getCounts(isAdmin, canAccessUsers)
       .then((currentCounts) => {
         if (active) {
           setCounts(currentCounts)
@@ -89,7 +93,7 @@ function AdminDashboard({ session, notice, onLogout }) {
     return () => {
       active = false
     }
-  }, [isAdmin])
+  }, [isAdmin, canAccessUsers])
 
   return (
     <div className="admin-layout">
@@ -120,7 +124,7 @@ function AdminDashboard({ session, notice, onLogout }) {
             {(session.email || 'A').charAt(0).toUpperCase()}
           </div>
           <div className="user-info">
-            <strong>{isAdmin ? 'Administrator' : 'Editor'}</strong>
+            <strong>{isAdmin ? 'Administrator' : isSuperadmin ? 'Superadmin' : 'Editor'}</strong>
             <span>{session.email}</span>
           </div>
           <button className="logout-button" onClick={onLogout} title="Sign out" type="button">

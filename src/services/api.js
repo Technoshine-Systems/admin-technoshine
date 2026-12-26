@@ -368,7 +368,28 @@ export function deleteReel(id) {
   return remove('social-reels', id)
 }
 
-export async function getCounts(isAdmin) {
+export async function getCounts(isAdmin, canAccessUsers = isAdmin) {
+  try {
+    const payload = await request('dashboard')
+    const data = dataFrom(payload, 'dashboard')
+    return {
+      services: data.counts?.services ?? 0,
+      employees: data.counts?.active_employees ?? 0,
+      contentSections: data.counts?.content_sections ?? 0,
+      galleryImages: data.counts?.gallery_images ?? 0,
+      serviceImages: data.counts?.service_images ?? 0,
+      reels: data.counts?.social_reels ?? 0,
+      users: data.counts?.users,
+      totalVisits: data.counts?.visitor_events,
+      liveVisitors: data.counts?.visitor_sessions,
+      pageViews: data.analytics?.last_30_days?.page_views,
+    }
+  } catch (error) {
+    if (error.message !== 'Please sign in before requesting protected API data.') {
+      throw error
+    }
+  }
+
   const [services, employees, sections, gallery, serviceImages, reels] = await Promise.all([
     getServices(),
     getEmployees(),
@@ -386,13 +407,16 @@ export async function getCounts(isAdmin) {
     reels: reels.length,
   }
 
+  if (canAccessUsers) {
+    const users = await getUsers()
+    counts.users = users.length
+  }
+
   if (isAdmin) {
-    const [users, visitorEvents, visitorSessions] = await Promise.all([
-      getUsers(),
+    const [visitorEvents, visitorSessions] = await Promise.all([
       list('visitor-events'),
       list('visitor-sessions'),
     ])
-    counts.users = users.length
     counts.totalVisits = visitorEvents.length
     counts.liveVisitors = visitorSessions.length
     counts.pageViews = visitorEvents.filter((event) =>
