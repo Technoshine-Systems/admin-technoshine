@@ -47,16 +47,18 @@ export function restoreSession() {
   return savedSession.user
 }
 
-function getErrorMessage(payload, status) {
+function getErrorMessage(payload, status, authenticated = true) {
+  const apiMessage = payload?.message || payload?.error || payload?.description
   if (status === 401) {
-    return 'Your session has expired. Please sign in again.'
+    return authenticated
+      ? 'Your session has expired. Please sign in again.'
+      : (apiMessage || 'Invalid email or password.')
   }
   if (status === 403) {
-    return 'Access denied. Your account does not have permission for this action.'
+    return apiMessage || 'Access denied. Your account does not have permission for this action.'
   }
 
-  return payload?.message || payload?.error || payload?.description
-    || `The API request failed (${status}).`
+  return apiMessage || `The API request failed (${status}).`
 }
 
 async function request(path, { method = 'GET', body, authenticated = true } = {}) {
@@ -103,12 +105,12 @@ async function request(path, { method = 'GET', body, authenticated = true } = {}
     if (response.status === 401) {
       sessionToken = null
       if (authenticated) {
-        const message = `${getErrorMessage(payload, response.status)}${clearStoredSession()}`
+        const message = `${getErrorMessage(payload, response.status, true)}${clearStoredSession()}`
         unauthorizedHandler?.(message)
         throw new Error(message)
       }
     }
-    throw new Error(getErrorMessage(payload, response.status))
+    throw new Error(getErrorMessage(payload, response.status, authenticated))
   }
 
   return payload
