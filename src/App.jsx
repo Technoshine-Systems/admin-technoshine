@@ -1,59 +1,73 @@
 import { useEffect, useState } from 'react'
 import AdminDashboard from './components/AdminDashboard.jsx'
 import LoginPage from './components/LoginPage.jsx'
-import { getSession, login, logout } from './services/api.js'
+import { login, logout, restoreSession, setUnauthorizedHandler } from './services/api.js'
+import { withNotification } from './services/notifications.js'
 import './App.css'
 
 function App() {
-  const [session, setSession] = useState(null)
-  const [status, setStatus] = useState('checking')
-  const [notice, setNotice] = useState('')
+  const [initialSession] = useState(() => {
+    try {
+      return { session: restoreSession(), notice: '' }
+    } catch (error) {
+      return { session: null, notice: error.message }
+    }
+  })
+  const [session, setSession] = useState(initialSession.session)
+  const [notice, setNotice] = useState(initialSession.notice)
+  const [route, setRoute] = useState(() => window.location.pathname)
 
   useEffect(() => {
-    let active = true
-
-    getSession()
-      .then((currentSession) => {
-        if (active) {
-          setSession(currentSession)
-          setStatus('ready')
-        }
-      })
-      .catch((error) => {
-        if (active) {
-          setNotice(error.message)
-          setStatus('ready')
-        }
-      })
-
+    setUnauthorizedHandler((message) => {
+      setSession(null)
+      setNotice(message)
+      window.history.replaceState(null, '', '/administrator/login')
+      setRoute('/administrator/login')
+    })
     return () => {
-      active = false
+      setUnauthorizedHandler(null)
     }
   }, [])
 
+  useEffect(() => {
+    const handlePopState = () => setRoute(window.location.pathname)
+    window.addEventListener('popstate', handlePopState)
+    return () => window.removeEventListener('popstate', handlePopState)
+  }, [])
+
+  useEffect(() => {
+    if (session && (route === '/' || route === '/administrator/login')) {
+      window.history.replaceState(null, '', '/administrator/dashboard')
+      setRoute('/administrator/dashboard')
+    }
+    if (!session && route === '/administrator/dashboard') {
+      window.history.replaceState(null, '', '/administrator/login')
+      setRoute('/administrator/login')
+    }
+  }, [route, session])
+
   async function handleLogin(credentials) {
-    const newSession = await login(credentials)
+    const user = await login(credentials)
     setNotice('')
-    setSession(newSession)
+    setSession(user)
+    window.history.pushState(null, '', '/administrator/dashboard')
+    setRoute('/administrator/dashboard')
   }
 
   async function handleLogout() {
     try {
-      await logout()
-      setSession(null)
+      await withNotification(() => logout(), {
+        loading: 'Signing out...',
+        success: 'Signed out successfully.',
+      })
       setNotice('')
-    } catch (error) {
-      setNotice(error.message)
+    } catch {
+      setNotice('')
+    } finally {
+      setSession(null)
+      window.history.replaceState(null, '', '/administrator/login')
+      setRoute('/administrator/login')
     }
-  }
-
-  if (status === 'checking') {
-    return (
-      <main className="loading-screen" aria-live="polite">
-        <span className="brand-mark" aria-hidden="true">T</span>
-        <p>Connecting to TechnoShine...</p>
-      </main>
-    )
   }
 
   if (!session) {
