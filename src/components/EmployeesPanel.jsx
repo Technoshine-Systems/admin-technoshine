@@ -30,13 +30,14 @@ function createEmployee() {
   }
 }
 
-function EmployeesPanel() {
+function EmployeesPanel({ role }) {
   const [employees, setEmployees] = useState([])
   const [isLoading, setIsLoading] = useState(true)
   const [savingId, setSavingId] = useState('')
   const [error, setError] = useState('')
   const [status, setStatus] = useState('')
   const [hasLoaded, setHasLoaded] = useState(false)
+  const showActions = role.canEdit || employees.some((employee) => employee.isNew)
 
   async function refreshEmployees() {
     setError('')
@@ -89,6 +90,9 @@ function EmployeesPanel() {
   }
 
   async function handleSave(employee) {
+    if (employee.isNew ? !role.canAdd : !role.canEdit) {
+      return
+    }
     if (
       !employee.employeeId.trim() ||
       !employee.name.trim() ||
@@ -126,7 +130,7 @@ function EmployeesPanel() {
   }
 
   async function handleDelete(employee) {
-    if (!window.confirm(`Permanently delete ${employee.name || employee.employeeId}?`)) {
+    if (!role.canDelete || !window.confirm(`Permanently delete ${employee.name || employee.employeeId}?`)) {
       return
     }
 
@@ -157,20 +161,22 @@ function EmployeesPanel() {
         <div>
           <p className="eyebrow">WEBSITE CONTENT</p>
           <h1>Employees</h1>
-          <p>Manage employee records stored in the employees database table.</p>
+          <p>Employee profiles, contact details and reporting relationships.</p>
         </div>
-        <button
-          className="secondary-button"
-          disabled={isLoading || !hasLoaded}
-          onClick={() => {
-            setEmployees((currentEmployees) => [...currentEmployees, createEmployee()])
-            toast.info('Employee form added. Save it to create the record.')
-          }}
-          type="button"
-        >
-          <span aria-hidden="true">＋</span>
-          Add Employee
-        </button>
+        {role.canAdd && (
+          <button
+            className="secondary-button"
+            disabled={isLoading || !hasLoaded}
+            onClick={() => {
+              setEmployees((currentEmployees) => [...currentEmployees, createEmployee()])
+              toast.info('Employee form added. Save it to create the record.')
+            }}
+            type="button"
+          >
+            <span aria-hidden="true">＋</span>
+            Add Employee
+          </button>
+        )}
       </section>
 
       {error && <div className="alert dashboard-alert" role="alert">{error}</div>}
@@ -192,15 +198,35 @@ function EmployeesPanel() {
                 <th scope="col">Address</th>
                 <th scope="col">Emergency contact</th>
                 <th scope="col">Emergency number</th>
-                <th scope="col">Photo upload</th>
+                <th scope="col">Photo</th>
                 <th scope="col">Active</th>
-                <th scope="col">Actions</th>
+                {showActions && <th scope="col">Actions</th>}
               </tr>
             </thead>
             <tbody>
               {employees.map((employee) => {
                 const employeeKey = employee.clientId || employee.id
                 const isSaving = savingId === employeeKey
+                const canSave = employee.isNew ? role.canAdd : role.canEdit
+
+                if (!canSave) {
+                  return (
+                    <tr key={employeeKey}>
+                      <td>{employee.employeeId}</td>
+                      <td>{employee.name}</td>
+                      <td>{employee.position}</td>
+                      <td>{employee.department}</td>
+                      <td>{orgGroups.find((group) => group.value === employee.orgGroup)?.label ?? employee.orgGroup}</td>
+                      <td>{employee.reportsTo || '—'}</td>
+                      <td>{employee.address || '—'}</td>
+                      <td>{employee.emergencyContactName || '—'}</td>
+                      <td>{employee.emergencyContactNumber || '—'}</td>
+                      <td>{employee.photoUrl || '—'}</td>
+                      <td>{employee.isPublished ? 'Yes' : 'No'}</td>
+                      {showActions && <td />}
+                    </tr>
+                  )
+                }
 
                 return (
                   <tr key={employeeKey}>
@@ -311,7 +337,17 @@ function EmployeesPanel() {
                       >
                         {isSaving ? 'Saving...' : 'Save'}
                       </button>
-                      {!employee.isNew && (
+                      {employee.isNew && (
+                        <button
+                          className="table-remove-button"
+                          disabled={isSaving}
+                          onClick={() => setEmployees((rows) => rows.filter((row) => row !== employee))}
+                          type="button"
+                        >
+                          Cancel
+                        </button>
+                      )}
+                      {!employee.isNew && role.canDelete && (
                         <button
                           className="table-remove-button"
                           disabled={isSaving}
@@ -327,7 +363,7 @@ function EmployeesPanel() {
               })}
               {employees.length === 0 && (
                 <tr>
-                  <td className="table-empty-state" colSpan="12">No employee records found.</td>
+                  <td className="table-empty-state" colSpan={showActions ? 12 : 11}>No employee records found.</td>
                 </tr>
               )}
             </tbody>

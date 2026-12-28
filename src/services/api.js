@@ -277,6 +277,7 @@ export function getAuditLogs() {
 
 export function createUser(user) {
   return create('users', {
+    name: user.name?.trim() || undefined,
     email: user.email,
     password: user.password,
     role: user.role,
@@ -370,11 +371,23 @@ export function deleteReel(id) {
   return remove('social-reels', id)
 }
 
-export async function getCounts(isAdmin, canAccessUsers = isAdmin) {
-  try {
-    const payload = await request('dashboard')
-    const data = dataFrom(payload, 'dashboard')
-    return {
+export async function getCurrentUser() {
+  return dataFrom(await request('me'), 'me')
+}
+
+export function productRequests(resource) {
+  return {
+    load: () => list(resource),
+    create: (record) => create(resource, record),
+    update: (id, record) => update(resource, id, record),
+  }
+}
+
+export async function getDashboard() {
+  const data = dataFrom(await request('dashboard'), 'dashboard')
+  return {
+    role: data.user?.role,
+    counts: {
       services: data.counts?.services ?? 0,
       employees: data.counts?.active_employees ?? 0,
       contentSections: data.counts?.content_sections ?? 0,
@@ -385,46 +398,6 @@ export async function getCounts(isAdmin, canAccessUsers = isAdmin) {
       totalVisits: data.counts?.visitor_events,
       liveVisitors: data.counts?.visitor_sessions,
       pageViews: data.analytics?.last_30_days?.page_views,
-    }
-  } catch (error) {
-    if (error.message !== 'Please sign in before requesting protected API data.') {
-      throw error
-    }
+    },
   }
-
-  const [services, employees, sections, gallery, serviceImages, reels] = await Promise.all([
-    getServices(),
-    getEmployees(),
-    getContentSections(),
-    getGalleryImages(),
-    getServiceImages(),
-    getReels(),
-  ])
-  const counts = {
-    services: services.length,
-    employees: employees.filter((employee) => String(employee.status ?? '').toLowerCase() === 'active').length,
-    contentSections: sections.length,
-    galleryImages: gallery.length,
-    serviceImages: serviceImages.length,
-    reels: reels.length,
-  }
-
-  if (canAccessUsers) {
-    const users = await getUsers()
-    counts.users = users.length
-  }
-
-  if (isAdmin) {
-    const [visitorEvents, visitorSessions] = await Promise.all([
-      list('visitor-events'),
-      list('visitor-sessions'),
-    ])
-    counts.totalVisits = visitorEvents.length
-    counts.liveVisitors = visitorSessions.length
-    counts.pageViews = visitorEvents.filter((event) =>
-      [event.event_type, event.type, event.name].includes('page_view'),
-    ).length
-  }
-
-  return counts
 }
