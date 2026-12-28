@@ -447,11 +447,12 @@
 }
 
 .nav-caption {
-  margin: 47px 11px 12px;
-  color: #a1a6af;
-  font-size: 9px;
+  margin: 0 11px 8px;
+  color: #657080;
+  font-size: 10px;
   font-weight: 750;
   letter-spacing: 0.14em;
+  text-transform: uppercase;
 }
 
 .nav-item {
@@ -483,8 +484,43 @@
 }
 
 .workspace-nav {
+  min-height: 0;
+  margin: 47px 0 14px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #d7dce4 transparent;
+}
+
+.nav-group {
   display: grid;
   gap: 4px;
+}
+
+.grouped-nav {
+  margin-top: 24px;
+}
+
+.grouped-nav .nav-group {
+  gap: 2px;
+}
+
+.nav-group + .nav-group {
+  margin-top: 13px;
+  padding-top: 15px;
+  border-top: 1px solid var(--border);
+}
+
+.grouped-nav .nav-caption {
+  margin-bottom: 5px;
+}
+
+.grouped-nav .nav-item {
+  min-height: clamp(32px, 4.1vh, 41px);
+}
+
+.sidebar-brand,
+.sidebar-bottom {
+  flex-shrink: 0;
 }
 
 .nav-item:hover:not(.nav-item-active) {
@@ -824,6 +860,65 @@
   text-align: center;
 }
 
+.product-table td > div {
+  width: max-content;
+  max-width: 250px;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  line-height: 1.5;
+}
+
+.product-table .table-actions-cell,
+.product-table th.product-actions-label {
+  position: sticky;
+  right: 0;
+  background: white;
+  box-shadow: -1px 0 var(--border);
+}
+
+.product-table .table-actions-cell {
+  display: table-cell;
+}
+
+.product-form {
+  margin-bottom: 20px;
+  padding: 20px;
+}
+
+.product-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 16px;
+}
+
+.product-fields label {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  min-width: 0;
+  color: #525c6b;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.product-fields :is(input, select, textarea) {
+  min-width: 0;
+  width: 100%;
+  border: 1px solid #dfe4eb;
+  border-radius: 6px;
+  padding: 10px;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 400;
+  resize: vertical;
+}
+
+.product-form .reels-save-row {
+  gap: 10px;
+}
+
 .table-checkbox-cell input {
   width: 16px;
   height: 16px;
@@ -921,6 +1016,15 @@
   padding: 0 18px;
 }
 
+#role-description {
+  align-self: center;
+  margin: 0 auto 0 0;
+  padding: 0 12px;
+  color: #525c6b;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
 .sr-only {
   position: absolute;
   overflow: hidden;
@@ -961,15 +1065,31 @@
     height: 33px;
   }
 
-  .nav-caption {
+  .workspace-nav:not(.grouped-nav) .nav-caption {
     display: none;
   }
 
   .workspace-nav {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
     order: 3;
     width: 100%;
+    margin: 0;
+  }
+
+  .grouped-nav {
+    max-height: 48vh;
+    margin-top: 10px;
+  }
+
+  .nav-group {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .grouped-nav .nav-caption {
+    grid-column: 1 / -1;
+  }
+
+  .grouped-nav .nav-item {
+    min-height: 40px;
   }
 
   .nav-item {
