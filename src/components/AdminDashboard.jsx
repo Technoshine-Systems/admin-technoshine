@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useState } from 'react'
-import { getCounts } from '../services/api.js'
+import { useEffect, useState } from 'react'
+import { getDashboard } from '../services/api.js'
+import { getRole } from '../services/roles.js'
+import { productNavigation } from '../services/productTables.js'
 import ActivityLogPanel from './ActivityLogPanel.jsx'
 import DatabaseTablePanel from './DatabaseTablePanel.jsx'
 import EmployeesPanel from './EmployeesPanel.jsx'
@@ -10,7 +12,7 @@ const navigationItems = [
   { key: 'overview', label: 'Overview', icon: '▦' },
   { key: 'reels', label: 'Social Reels', icon: '▶' },
   { key: 'employees', label: 'Employees', icon: '♙' },
-  { key: 'users', label: 'Users', icon: '♧', usersAccess: true },
+  { key: 'users', label: 'Users', icon: '♧', adminOnly: true },
   { key: 'galleryImages', label: 'Gallery Images', icon: '▧' },
   { key: 'serviceImages', label: 'Service Images', icon: '▧' },
   { key: 'servicePages', label: 'Service Pages', icon: '▤' },
@@ -18,64 +20,72 @@ const navigationItems = [
   { key: 'activityLog', label: 'Activity Log', icon: '◷', adminOnly: true },
 ]
 
+const productGroup = { label: 'Products', items: productNavigation }
+const superAdminGroups = [
+  { label: 'Admin', items: navigationItems.filter((item) => item.key === 'overview' || item.adminOnly) },
+  { label: 'Main Page', items: navigationItems.filter((item) => item.key !== 'overview' && !item.adminOnly) },
+  productGroup,
+]
+
+function getNavigationGroups(role) {
+  if (role?.productsOnly) return [productGroup]
+  if (role?.value === 'superadmin') return superAdminGroups
+  return [{
+    label: 'Workspace',
+    items: navigationItems.filter((item) => item.key === 'overview' || (role && (!item.adminOnly || role.isAdmin))),
+  }]
+}
+
 const metrics = [
-  { key: 'liveVisitors', label: 'Visitor sessions', detail: 'Rows in visitor_sessions' },
-  { key: 'totalVisits', label: 'Visitor events', detail: 'Rows in visitor_events' },
-  { key: 'pageViews', label: 'Page views', detail: 'visitor_events page_view rows' },
+  { key: 'liveVisitors', label: 'Visitor sessions', detail: 'Rows in visitor_sessions', adminOnly: true },
+  { key: 'totalVisits', label: 'Visitor events', detail: 'Rows in visitor_events', adminOnly: true },
+  { key: 'pageViews', label: 'Page views', detail: 'visitor_events page_view rows', adminOnly: true },
   { key: 'employees', label: 'Active employees', detail: 'Active rows in employees' },
   { key: 'services', label: 'Service pages', detail: 'Rows in service_pages' },
   { key: 'serviceImages', label: 'Service images', detail: 'Rows in service_images' },
   { key: 'galleryImages', label: 'Gallery images', detail: 'Rows in gallery_images' },
   { key: 'contentSections', label: 'Content sections', detail: 'Rows in content_sections' },
   { key: 'reels', label: 'Social reels', detail: 'Rows in social_reels' },
-  { key: 'users', label: 'Users', detail: 'Accounts in users (admin and superadmin)' },
+  { key: 'users', label: 'Users', detail: 'Accounts visible to you', adminOnly: true },
 ]
 
 function AdminDashboard({ session, notice, onLogout }) {
-  const [counts, setCounts] = useState(null)
-  const [activeSection, setActiveSection] = useState('overview')
+  const [dashboard, setDashboard] = useState(null)
+  const [selectedSection, setSelectedSection] = useState('overview')
   const [error, setError] = useState('')
   const [isLoading, setIsLoading] = useState(true)
-  const isAdmin = (session.role || '').toLowerCase() === 'admin'
-  const isSuperadmin = (session.role || '').toLowerCase() === 'superadmin'
-  const canAccessUsers = isAdmin || isSuperadmin
-  const visibleNavigationItems = navigationItems.filter(
-    (item) => item.usersAccess ? canAccessUsers : !item.adminOnly || isAdmin,
-  )
-  const activeSectionLabel = visibleNavigationItems.find((item) => item.key === activeSection)?.label || 'Overview'
-  const visibleMetrics = metrics.filter(
-    (metric) => metric.key === 'users'
-      ? canAccessUsers
-      : !['liveVisitors', 'totalVisits', 'pageViews'].includes(metric.key) || isAdmin,
-  )
+  const role = getRole(dashboard?.role ?? session.role)
+  const productsOnly = Boolean(role?.productsOnly)
+  const groups = getNavigationGroups(role)
+  const activeGroup = groups.find((group) => group.items.some((item) => item.key === selectedSection)) ?? groups[0]
+  const activeItem = activeGroup.items.find((item) => item.key === selectedSection) ?? activeGroup.items[0]
+  const activeSection = activeItem.key
+  const visibleMetrics = metrics.filter((metric) => !metric.adminOnly || role?.isAdmin)
 
-  const refreshCounts = useCallback(async ({ notify = false } = {}) => {
+  async function refreshDashboard() {
     setError('')
     setIsLoading(true)
     try {
-      const currentCounts = notify
-        ? await withNotification(() => getCounts(isAdmin, canAccessUsers), {
-          loading: 'Refreshing dashboard...',
-          success: 'Dashboard refreshed.',
-        })
-        : await getCounts(isAdmin, canAccessUsers)
-      setCounts(currentCounts)
+      const data = await withNotification(getDashboard, {
+        loading: 'Refreshing dashboard...',
+        success: 'Dashboard refreshed.',
+      })
+      setDashboard(data)
     } catch (requestError) {
-      if (!notify) {
-        setError(requestError.message)
-      }
+      setError(requestError.message)
     } finally {
       setIsLoading(false)
     }
-  }, [isAdmin, canAccessUsers])
+  }
 
   useEffect(() => {
+    if (productsOnly) return
     let active = true
 
-    getCounts(isAdmin, canAccessUsers)
-      .then((currentCounts) => {
+    getDashboard()
+      .then((data) => {
         if (active) {
-          setCounts(currentCounts)
+          setDashboard(data)
           setError('')
         }
       })
@@ -93,29 +103,37 @@ function AdminDashboard({ session, notice, onLogout }) {
     return () => {
       active = false
     }
-  }, [isAdmin, canAccessUsers])
+  }, [productsOnly])
 
   return (
     <div className="admin-layout">
       <aside className="sidebar">
-        <a className="sidebar-brand" href="/" aria-label="TechnoShine admin home">
+        <a
+          className="sidebar-brand"
+          href={productsOnly ? '/administrator/products' : '/'}
+          aria-label={productsOnly ? 'Product catalog' : 'TechnoShine admin home'}
+        >
           <span className="brand-mark" aria-hidden="true">T</span>
           <span>TECHNOSHINE<span className="brand-light">PH</span></span>
         </a>
 
-        <p className="nav-caption">WORKSPACE</p>
-        <nav aria-label="Workspace" className="workspace-nav">
-          {visibleNavigationItems.map((item) => (
-            <button
-              aria-current={activeSection === item.key ? 'page' : undefined}
-              className={`nav-item${activeSection === item.key ? ' nav-item-active' : ''}`}
-              key={item.key}
-              onClick={() => setActiveSection(item.key)}
-              type="button"
-            >
-              <span className="nav-icon" aria-hidden="true">{item.icon}</span>
-              {item.label}
-            </button>
+        <nav aria-label="Workspace" className={`workspace-nav${groups.length > 1 ? ' grouped-nav' : ''}`}>
+          {groups.map((group) => (
+            <section className="nav-group" aria-label={group.label} key={group.label}>
+              <h2 className="nav-caption">{productsOnly ? 'Product Tables' : group.label}</h2>
+              {group.items.map((item) => (
+                <button
+                  aria-current={activeSection === item.key ? 'page' : undefined}
+                  className={`nav-item${activeSection === item.key ? ' nav-item-active' : ''}`}
+                  key={item.key}
+                  onClick={() => setSelectedSection(item.key)}
+                  type="button"
+                >
+                  <span className="nav-icon" aria-hidden="true">{item.icon}</span>
+                  {item.label}
+                </button>
+              ))}
+            </section>
           ))}
         </nav>
 
@@ -124,7 +142,7 @@ function AdminDashboard({ session, notice, onLogout }) {
             {(session.email || 'A').charAt(0).toUpperCase()}
           </div>
           <div className="user-info">
-            <strong>{isAdmin ? 'Administrator' : isSuperadmin ? 'Superadmin' : 'Editor'}</strong>
+            <strong>{role?.label ?? 'Unknown role'}</strong>
             <span>{session.email}</span>
           </div>
           <button className="logout-button" onClick={onLogout} title="Sign out" type="button">
@@ -137,14 +155,18 @@ function AdminDashboard({ session, notice, onLogout }) {
       <main className="dashboard-main">
         <header className="topbar">
           <div className="breadcrumbs">
-            <span>Workspace</span>
+            <span>{activeGroup.label}</span>
             <span aria-hidden="true">/</span>
-            {activeSectionLabel}
+            {activeItem.label}
           </div>
-          <span className={`connection-status${error ? ' connection-status-offline' : ''}`}>
-            <span aria-hidden="true" />
-            {isLoading ? 'Connecting to API' : error ? 'API unavailable' : 'Connected to API'}
-          </span>
+          {productsOnly ? (
+            <span>{role.label}</span>
+          ) : (
+            <span className={`connection-status${error ? ' connection-status-offline' : ''}`}>
+              <span aria-hidden="true" />
+              {isLoading ? 'Connecting to API' : error ? 'API unavailable' : 'Connected to API'}
+            </span>
+          )}
         </header>
 
         <div className="dashboard-content">
@@ -160,7 +182,7 @@ function AdminDashboard({ session, notice, onLogout }) {
                 <button
                   className="secondary-button"
                   disabled={isLoading}
-                  onClick={() => refreshCounts({ notify: true })}
+                  onClick={refreshDashboard}
                   type="button"
                 >
                   <span aria-hidden="true">↻</span>
@@ -171,7 +193,7 @@ function AdminDashboard({ session, notice, onLogout }) {
               {error && (
                 <div className="alert dashboard-alert" role="alert">
                   {error}
-                  <button className="alert-action" onClick={() => refreshCounts({ notify: true })} type="button">Try again</button>
+                  <button className="alert-action" onClick={refreshDashboard} type="button">Try again</button>
                 </div>
               )}
 
@@ -183,7 +205,7 @@ function AdminDashboard({ session, notice, onLogout }) {
                     </div>
                     <p className="metric-label">{metric.label}</p>
                     <p aria-live="polite" className="metric-value">
-                      {isLoading ? <span className="skeleton" /> : (counts?.[metric.key] ?? '—').toLocaleString()}
+                      {isLoading ? <span className="skeleton" /> : (dashboard?.counts[metric.key] ?? '—').toLocaleString()}
                     </p>
                     <p className="metric-detail">{metric.detail}</p>
                   </article>
@@ -199,13 +221,13 @@ function AdminDashboard({ session, notice, onLogout }) {
               </section>
             </>
           ) : activeSection === 'reels' ? (
-            <SocialReelsPanel />
+            <SocialReelsPanel role={role} />
           ) : activeSection === 'employees' ? (
-            <EmployeesPanel />
+            <EmployeesPanel role={role} />
           ) : activeSection === 'activityLog' ? (
-            isAdmin ? <ActivityLogPanel /> : null
+            <ActivityLogPanel />
           ) : (
-            <DatabaseTablePanel key={activeSection} section={activeSection} />
+            <DatabaseTablePanel key={activeSection} section={activeSection} role={role} />
           )}
         </div>
       </main>

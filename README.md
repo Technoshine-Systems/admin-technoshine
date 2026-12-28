@@ -15,13 +15,29 @@ The API must allow the frontend's exact local origin through CORS. Common allowe
 
 ## Authentication and data access
 
-- Login uses `POST /api/login`. When “Remember me on this device” is selected, the token and user are saved in browser local storage and restored after a page refresh; otherwise the token remains in memory only. The API controls token expiration based on the user's role and `remember_me`.
+- Login uses `POST /api/login` with `remember_me` enabled. The API sets the session lifetime. “Remember email address” controls only the email shown on the login form.
 - Protected requests include `Authorization: Bearer <token>`.
 - A 401 clears the token and returns the user to the login form. A 403 is displayed as access denied.
 - Logout calls `POST /api/logout` and clears the local session.
-- Admin/editor content is accessed through the API endpoints. The frontend does not connect directly to a database.
-- Image fields store URLs or paths; the API does not provide file uploads.
-- Users and visitor analytics are only requested/displayed for admin accounts. Admins can create user accounts with an initial password; the API hashes it and never returns it. The API remains responsible for authorization.
+- The API enforces permissions. Login returns the role, and saved sessions are checked with `GET /api/me` before the workspace opens.
+
+## User roles
+
+In **Users → Add User**, enter the email and initial password, optionally add a name, and select a role. Editor is the default. The API supports listing and creating accounts. Super Admin cannot be assigned through this form.
+
+| Role | Website content | Users, activity log and visitor analytics |
+| --- | --- | --- |
+| Admin, Super Admin | View, add, edit, delete | Yes |
+| Editor | View, add, edit, delete | No |
+| Product Manager | No access | No |
+| Product Encoder | View, add | No |
+| Viewer | View | No |
+
+These permissions apply to Service Pages, Content Sections, Gallery Images, Service Images, Employees and Social Reels. Replacing an existing image and reordering reels both require edit access.
+
+The Super Admin sidebar separates **Admin**, **Main Page** and **Products**. Super Admin has read-only access to the catalog and product tables.
+
+Product Managers go directly to `/administrator/products`. Their workspace shows a read-only Product Catalog and five editable tables for categories, items, guides, variants and prices. They can add and edit rows. Existing keys and QR slugs stay fixed. The main dashboard and website content endpoints reject Product Manager sessions.
 
 ## Available scripts
 
@@ -30,4 +46,5 @@ npm run dev      # Start the Vite development server
 npm run build    # Create a production build
 npm run preview  # Preview the production build
 npm run lint     # Run ESLint
+node --test      # Check role permissions
 ```

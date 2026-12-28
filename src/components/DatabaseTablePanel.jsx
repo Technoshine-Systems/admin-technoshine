@@ -21,14 +21,18 @@ import {
   updateServiceImage,
 } from '../services/api.js'
 import { withNotification } from '../services/notifications.js'
+import { getRole, userRoleOptions } from '../services/roles.js'
+import { productTables } from '../services/productTables.js'
+import ProductFields from './ProductFields.jsx'
 
 const tableViews = {
   users: {
     title: 'Users',
-    description: 'Admin and editor accounts. Set an initial password and share it with the new user privately.',
+    description: 'Choose a role for each new account and share the initial password privately.',
     load: getUsers,
     create: createUser,
     createFields: [
+      { key: 'name', label: 'Name (optional)', maxLength: 120 },
       { key: 'email', label: 'Email', required: true, type: 'email' },
       { key: 'password', label: 'Initial password', required: true, type: 'password' },
       {
@@ -36,16 +40,14 @@ const tableViews = {
         label: 'Role',
         required: true,
         type: 'select',
-        options: [
-          { value: 'editor', label: 'Editor' },
-          { value: 'admin', label: 'Administrator' },
-        ],
+        options: userRoleOptions,
       },
     ],
     columns: [
       { label: 'ID', value: (row) => row.id },
+      { label: 'Name', value: (row) => row.name },
       { label: 'Email', value: (row) => row.email },
-      { label: 'Role', value: (row) => row.role },
+      { label: 'Role', value: (row) => getRole(row.role)?.label ?? row.role },
       { label: 'Created', value: (row) => row.created_at ?? row.createdAt },
     ],
   },
@@ -89,7 +91,7 @@ const tableViews = {
     title: 'Service Pages',
     description: 'Records stored in the service_pages table.',
     load: getServices,
-    id: (row) => row.slug,
+    id: (row) => row.id,
     primaryField: 'slug',
     fields: [
       { key: 'slug', label: 'Slug', required: true },
@@ -136,7 +138,7 @@ const tableViews = {
     title: 'Content Sections',
     description: 'Records stored in the content_sections table.',
     load: getContentSections,
-    id: (row) => row.section_key ?? row.key,
+    id: (row) => row.id,
     primaryField: 'section_key',
     fields: [
       { key: 'section_key', label: 'Key', required: true },
@@ -154,9 +156,9 @@ const tableViews = {
 }
 
 function createRecord(view, fields = view.fields ?? view.createFields) {
-  return Object.fromEntries(fields.map(({ key, type, options }) => [
+  return Object.fromEntries(fields.map(({ key, type, options, defaultValue }) => [
     key,
-    type === 'checkbox' ? false : type === 'number' ? 0 : options?.[0]?.value ?? '',
+    defaultValue ?? (type === 'checkbox' ? false : type === 'number' ? 0 : options?.[0]?.value ?? ''),
   ]))
 }
 
@@ -199,10 +201,16 @@ function getOperations(section) {
   }[section]
 }
 
-function DatabaseTablePanel({ section }) {
-  const view = tableViews[section]
-  const editable = Boolean(view.fields)
-  const creatable = Boolean(view.createFields)
+function DatabaseTablePanel({ section, role }) {
+  const isProduct = Object.hasOwn(productTables, section)
+  const view = isProduct ? productTables[section] : tableViews[section]
+  const singular = view.singular ?? view.title.slice(0, -1)
+  const isUsers = section === 'users'
+  const readOnly = view.readOnly || (isProduct && role.productAccess !== 'manage')
+  const canAdd = isUsers ? role.isAdmin : !readOnly && role.canAdd
+  const canEdit = !isUsers && !readOnly && role.canEdit
+  const canDelete = !isUsers && !isProduct && role.canDelete
+  const showActions = Boolean(canEdit || canDelete)
   const [records, setRecords] = useState([])
   const [isLoading, setIsLoading] = useState(true)
   const [isSaving, setIsSaving] = useState(false)
@@ -212,7 +220,8 @@ function DatabaseTablePanel({ section }) {
   const [editing, setEditing] = useState(null)
   const [hasLoaded, setHasLoaded] = useState(false)
   const [services, setServices] = useState([])
-  const [isLoadingServices, setIsLoadingServices] = useState(section === 'serviceImages')
+  const needsServices = section === 'serviceImages' && Boolean(canAdd || canEdit)
+  const [isLoadingServices, setIsLoadingServices] = useState(needsServices)
 
   useEffect(() => {
     let active = true
@@ -241,7 +250,7 @@ function DatabaseTablePanel({ section }) {
   }, [view, reloadKey])
 
   useEffect(() => {
-    if (section !== 'serviceImages') {
+    if (!needsServices) {
       return undefined
     }
 
@@ -266,7 +275,7 @@ function DatabaseTablePanel({ section }) {
     return () => {
       active = false
     }
-  }, [section])
+  }, [needsServices])
 
   function reload() {
     setIsLoading(true)
@@ -300,10 +309,13 @@ function DatabaseTablePanel({ section }) {
 
   async function saveRecord(event) {
     event.preventDefault()
+    if (editing.original ? !canEdit : !canAdd) {
+      return
+    }
     const createOnly = Boolean(editing.createOnly)
-    const operations = createOnly ? null : getOperations(section)
-    const createRecordRequest = createOnly ? view.create : operations?.[0]
-    const updateRecordRequest = operations?.[1]
+    const operations = getOperations(section)
+    const createRecordRequest = view.create ?? operations?.[0]
+    const updateRecordRequest = view.update ?? operations?.[1]
     const fields = getFormFields(
       section,
       createOnly ? view.createFields : view.fields,
@@ -321,8 +333,22 @@ function DatabaseTablePanel({ section }) {
     setStatus('')
 
     try {
-      const recordLabel = section === 'users' ? 'user' : view.title.slice(0, -1).toLowerCase()
+      const recordLabel = singular.toLowerCase()
       await withNotification(async () => {
+        if (isProduct) {
+          for (const field of fields) {
+            const value = record[field.key]
+            if (value === '' && !field.required) {
+              record[field.key] = null
+            } else if (field.json && value) {
+              try {
+                JSON.parse(value)
+              } catch {
+                throw new Error(`${field.label} must contain valid JSON.`)
+              }
+            }
+          }
+        }
         if (section === 'contentSections' && typeof record.body_json === 'string' && record.body_json.trim()) {
           try {
             record.body_json = JSON.parse(record.body_json)
@@ -417,7 +443,7 @@ function DatabaseTablePanel({ section }) {
         success: `${recordLabel.charAt(0).toUpperCase()}${recordLabel.slice(1)} ${editing.original ? 'updated' : 'added'} successfully.`,
       })
       setEditing(null)
-      setStatus(createOnly ? 'User created successfully.' : `${view.title.slice(0, -1) || view.title} saved successfully.`)
+      setStatus(createOnly ? 'User created successfully.' : `${singular} saved successfully.`)
       reload()
     } catch {
       return
@@ -427,12 +453,18 @@ function DatabaseTablePanel({ section }) {
   }
 
   async function deleteRecord(record) {
+    if (!canDelete) {
+      return
+    }
     const id = view.id(record)
     if (id === null || id === undefined || id === '') {
       toast.error('This record does not include an ID required by the API to delete it.')
       return
     }
-    if (!window.confirm(`Permanently delete this ${view.title.toLowerCase()} record?`)) {
+    const confirmation = section === 'servicePages'
+      ? `Permanently delete "${record.title}" (/services/${record.slug}) and any linked service image records?`
+      : `Permanently delete this ${view.title.toLowerCase()} record?`
+    if (!window.confirm(confirmation)) {
       return
     }
 
@@ -458,12 +490,12 @@ function DatabaseTablePanel({ section }) {
     <>
       <section className="page-heading">
         <div>
-          <p className="eyebrow">{editable ? 'WEBSITE CONTENT' : 'ADMINISTRATION'}</p>
+          <p className="eyebrow">{isUsers ? 'ADMINISTRATION' : isProduct ? 'PRODUCTS' : 'WEBSITE CONTENT'}</p>
           <h1>{view.title}</h1>
-          <p>{view.description}</p>
+          <p>{isProduct && role.productAccess === 'view' ? 'Read-only access to product records.' : view.description}</p>
         </div>
         <div className="table-actions-cell">
-          {(editable || creatable) && (
+          {canAdd && (
             <button
               className="secondary-button"
               disabled={
@@ -477,14 +509,14 @@ function DatabaseTablePanel({ section }) {
                   ...(section === 'serviceImages' ? { service_slug: services[0]?.slug ?? '' } : {}),
                 },
                 original: null,
-                createOnly: creatable && !editable,
+                createOnly: isUsers,
               })}
               type="button"
             >
               <span aria-hidden="true">＋</span>
               {section === 'serviceImages' && isLoadingServices
                 ? 'Loading services...'
-                : `Add ${section === 'users' ? 'User' : view.title.slice(0, -1)}`}
+                : `Add ${singular}`}
             </button>
           )}
           <button className="secondary-button" disabled={isLoading} onClick={refreshRecords} type="button">
@@ -496,96 +528,107 @@ function DatabaseTablePanel({ section }) {
 
       {error && <div className="alert dashboard-alert" role="alert">{error}</div>}
       {status && <p className="table-status" role="status">{status}</p>}
-      {section === 'serviceImages' && !isLoadingServices && !error && services.length === 0 && (
+      {needsServices && !isLoadingServices && !error && services.length === 0 && (
         <div className="alert dashboard-alert" role="alert">
           Add a service page before uploading an image for it.
         </div>
       )}
 
-      {editing && (
-        <form className="table-scroll" onSubmit={saveRecord}>
-          <table className="admin-table">
-            <thead>
-              <tr>
-                {getFormFields(
-                  section,
-                  editing.createOnly ? view.createFields : view.fields,
-                  Boolean(editing.original),
-                ).map((field) => (
-                  <th key={field.key} scope="col">{field.label}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                {getFormFields(
-                  section,
-                  editing.createOnly ? view.createFields : view.fields,
-                  Boolean(editing.original),
-                ).map((field) => (
-                  <td key={field.key}>
-                    {field.type === 'file' ? (
-                      <input
-                        accept={field.accept}
-                        aria-label={field.label}
-                        onChange={(event) => updateField(field.key, event.target.files?.[0] ?? null)}
-                        required={field.required && !editing.original}
-                        type="file"
-                      />
-                    ) : field.type === 'checkbox' ? (
-                      <input
-                        aria-label={field.label}
-                        checked={Boolean(editing.record[field.key])}
-                        onChange={(event) => updateField(field.key, event.target.checked)}
-                        type="checkbox"
-                      />
-                    ) : field.type === 'select' ? (
-                      <select
-                        aria-label={field.label}
-                        onChange={(event) => updateField(field.key, event.target.value)}
-                        required={field.required}
-                        value={editing.record[field.key] ?? ''}
-                      >
-                        {(field.key === 'service_slug'
-                          ? services.map((service) => ({
-                            value: service.slug,
-                            label: service.title || service.slug,
-                          }))
-                          : field.options).map((option) => (
-                          <option key={option.value} value={option.value}>{option.label}</option>
-                        ))}
-                      </select>
-                    ) : field.type === 'textarea' ? (
-                      <textarea
-                        aria-label={field.label}
-                        disabled={Boolean(editing.original && field.key === view.primaryField)}
-                        onChange={(event) => updateField(field.key, event.target.value)}
-                        required={field.required}
-                        value={field.key === 'body_json' && editing.record[field.key]
-                          && typeof editing.record[field.key] !== 'string'
-                          ? JSON.stringify(editing.record[field.key], null, 2)
-                          : editing.record[field.key] ?? ''}
-                      />
-                    ) : (
-                      <input
-                        aria-label={field.label}
-                        disabled={Boolean(editing.original && field.key === view.primaryField)}
-                        autoComplete={field.type === 'password' ? 'new-password' : undefined}
-                        onChange={(event) => updateField(
-                          field.key,
-                          field.type === 'number' ? Number(event.target.value) : event.target.value,
-                        )}
-                        required={field.required}
-                        type={field.type || 'text'}
-                        value={editing.record[field.key] ?? ''}
-                      />
-                    )}
-                  </td>
-                ))}
-              </tr>
-            </tbody>
-          </table>
+      {editing && (editing.original ? canEdit : canAdd) && (
+        <form className={isProduct ? 'table-scroll product-form' : 'table-scroll'} onSubmit={saveRecord}>
+          {isProduct ? (
+            <ProductFields view={view} editing={editing} updateField={updateField} />
+          ) : (
+            <table className="admin-table">
+              <thead>
+                <tr>
+                  {getFormFields(
+                    section,
+                    editing.createOnly ? view.createFields : view.fields,
+                    Boolean(editing.original),
+                  ).map((field) => (
+                    <th key={field.key} scope="col">{field.label}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  {getFormFields(
+                    section,
+                    editing.createOnly ? view.createFields : view.fields,
+                    Boolean(editing.original),
+                  ).map((field) => (
+                    <td key={field.key}>
+                      {field.type === 'file' ? (
+                        <input
+                          accept={field.accept}
+                          aria-label={field.label}
+                          onChange={(event) => updateField(field.key, event.target.files?.[0] ?? null)}
+                          required={field.required && !editing.original}
+                          type="file"
+                        />
+                      ) : field.type === 'checkbox' ? (
+                        <input
+                          aria-label={field.label}
+                          checked={Boolean(editing.record[field.key])}
+                          onChange={(event) => updateField(field.key, event.target.checked)}
+                          type="checkbox"
+                        />
+                      ) : field.type === 'select' ? (
+                        <select
+                          aria-label={field.label}
+                          aria-describedby={field.key === 'role' ? 'role-description' : undefined}
+                          onChange={(event) => updateField(field.key, event.target.value)}
+                          required={field.required}
+                          value={editing.record[field.key] ?? ''}
+                        >
+                          {(field.key === 'service_slug'
+                            ? services.map((service) => ({
+                              value: service.slug,
+                              label: service.title || service.slug,
+                            }))
+                            : field.options).map((option) => (
+                            <option key={option.value} value={option.value}>{option.label}</option>
+                          ))}
+                        </select>
+                      ) : field.type === 'textarea' ? (
+                        <textarea
+                          aria-label={field.label}
+                          disabled={Boolean(editing.original && field.key === view.primaryField)}
+                          onChange={(event) => updateField(field.key, event.target.value)}
+                          required={field.required}
+                          value={field.key === 'body_json' && editing.record[field.key]
+                            && typeof editing.record[field.key] !== 'string'
+                            ? JSON.stringify(editing.record[field.key], null, 2)
+                            : editing.record[field.key] ?? ''}
+                        />
+                      ) : (
+                        <input
+                          aria-label={field.label}
+                          disabled={Boolean(editing.original && field.key === view.primaryField)}
+                          autoComplete={field.type === 'password' ? 'new-password' : undefined}
+                          maxLength={field.maxLength}
+                          onChange={(event) => updateField(
+                            field.key,
+                            field.type === 'number' ? Number(event.target.value) : event.target.value,
+                          )}
+                          required={field.required}
+                          type={field.type || 'text'}
+                          value={editing.record[field.key] ?? ''}
+                        />
+                      )}
+                    </td>
+                  ))}
+                </tr>
+              </tbody>
+            </table>
+          )}
           <div className="reels-save-row">
+            {isUsers && (
+              <p id="role-description" aria-live="polite">
+                {getRole(editing.record.role)?.description}
+              </p>
+            )}
             <button className="primary-button reels-save-button" disabled={isSaving} type="submit">
               {isSaving ? 'Saving...' : 'Save'}
             </button>
@@ -605,11 +648,11 @@ function DatabaseTablePanel({ section }) {
         <p className="table-empty-state" aria-live="polite">Loading {view.title.toLowerCase()}...</p>
       ) : !error ? (
         <div className="table-scroll">
-          <table className="admin-table">
+          <table className={isProduct ? 'admin-table product-table' : 'admin-table'}>
             <thead>
               <tr>
                 {view.columns.map((column) => <th key={column.label} scope="col">{column.label}</th>)}
-                {editable && <th scope="col">Actions</th>}
+                {showActions && <th className={isProduct ? 'product-actions-label' : undefined} scope="col">Actions</th>}
               </tr>
             </thead>
             <tbody>
@@ -619,7 +662,7 @@ function DatabaseTablePanel({ section }) {
                     const value = column.value(record)
                     return (
                       <td key={column.label} title={String(value ?? '')}>
-                        {typeof value === 'boolean'
+                        {isProduct ? <div>{value ?? '—'}</div> : typeof value === 'boolean'
                           ? (value ? 'Yes' : 'No')
                           : value === null || value === undefined || value === ''
                             ? '—'
@@ -629,31 +672,35 @@ function DatabaseTablePanel({ section }) {
                       </td>
                     )
                   })}
-                  {editable && (
+                  {showActions && (
                     <td className="table-actions-cell">
-                      <button
-                        className="table-save-button"
-                        disabled={!hasLoaded || Boolean(editing) || isSaving}
-                        onClick={() => setEditing({ record: getEditableRecord(section, record), original: record })}
-                        type="button"
-                      >
-                        Edit
-                      </button>
-                      <button
-                        className="table-remove-button"
-                        disabled={!hasLoaded || Boolean(editing) || isSaving}
-                        onClick={() => deleteRecord(record)}
-                        type="button"
-                      >
-                        Delete
-                      </button>
+                      {canEdit && (
+                        <button
+                          className="table-save-button"
+                          disabled={!hasLoaded || Boolean(editing) || isSaving}
+                          onClick={() => setEditing({ record: getEditableRecord(section, record), original: record })}
+                          type="button"
+                        >
+                          Edit
+                        </button>
+                      )}
+                      {canDelete && (
+                        <button
+                          className="table-remove-button"
+                          disabled={!hasLoaded || Boolean(editing) || isSaving}
+                          onClick={() => deleteRecord(record)}
+                          type="button"
+                        >
+                          Delete
+                        </button>
+                      )}
                     </td>
                   )}
                 </tr>
               ))}
               {records.length === 0 && (
                 <tr>
-                  <td className="table-empty-state" colSpan={view.columns.length + Number(editable)}>
+                  <td className="table-empty-state" colSpan={view.columns.length + Number(showActions)}>
                     No records found.
                   </td>
                 </tr>

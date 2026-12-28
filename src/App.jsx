@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import AdminDashboard from './components/AdminDashboard.jsx'
 import LoginPage from './components/LoginPage.jsx'
-import { login, logout, restoreSession, setUnauthorizedHandler } from './services/api.js'
+import { getCurrentUser, login, logout, restoreSession, setUnauthorizedHandler } from './services/api.js'
+import { workspacePath } from './services/roles.js'
 import { withNotification } from './services/notifications.js'
 import './App.css'
 
@@ -13,16 +14,15 @@ function App() {
       return { session: null, notice: error.message }
     }
   })
-  const [session, setSession] = useState(initialSession.session)
+  const [session, setSession] = useState(null)
+  const [restoring, setRestoring] = useState(Boolean(initialSession.session))
   const [notice, setNotice] = useState(initialSession.notice)
-  const [route, setRoute] = useState(() => window.location.pathname)
 
   useEffect(() => {
     setUnauthorizedHandler((message) => {
       setSession(null)
       setNotice(message)
       window.history.replaceState(null, '', '/administrator/login')
-      setRoute('/administrator/login')
     })
     return () => {
       setUnauthorizedHandler(null)
@@ -30,28 +30,45 @@ function App() {
   }, [])
 
   useEffect(() => {
-    const handlePopState = () => setRoute(window.location.pathname)
-    window.addEventListener('popstate', handlePopState)
-    return () => window.removeEventListener('popstate', handlePopState)
-  }, [])
+    if (!initialSession.session) return
+
+    // Verify the current role before displaying a workspace from a saved session.
+    let active = true
+    getCurrentUser()
+      .then((user) => {
+        if (active) setSession(user)
+      })
+      .catch((error) => {
+        if (active) setNotice(error.message)
+      })
+      .finally(() => {
+        if (active) setRestoring(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [initialSession])
 
   useEffect(() => {
-    if (session && (route === '/' || route === '/administrator/login')) {
-      window.history.replaceState(null, '', '/administrator/dashboard')
-      setRoute('/administrator/dashboard')
+    if (restoring) return
+    function syncSessionRoute() {
+      const route = window.location.pathname
+      const target = session ? workspacePath(session.role) : '/administrator/login'
+      if (route !== target && (session || route.startsWith('/administrator/'))) {
+        window.history.replaceState(null, '', target)
+      }
     }
-    if (!session && route === '/administrator/dashboard') {
-      window.history.replaceState(null, '', '/administrator/login')
-      setRoute('/administrator/login')
-    }
-  }, [route, session])
+
+    syncSessionRoute()
+    window.addEventListener('popstate', syncSessionRoute)
+    return () => window.removeEventListener('popstate', syncSessionRoute)
+  }, [session, restoring])
 
   async function handleLogin(credentials) {
     const user = await login(credentials)
     setNotice('')
     setSession(user)
-    window.history.pushState(null, '', '/administrator/dashboard')
-    setRoute('/administrator/dashboard')
+    window.history.pushState(null, '', workspacePath(user.role))
   }
 
   async function handleLogout() {
@@ -66,8 +83,11 @@ function App() {
     } finally {
       setSession(null)
       window.history.replaceState(null, '', '/administrator/login')
-      setRoute('/administrator/login')
     }
+  }
+
+  if (restoring) {
+    return <p className="table-empty-state" role="status">Checking account access…</p>
   }
 
   if (!session) {
