@@ -89,7 +89,7 @@ const tableViews = {
     title: 'Service Pages',
     description: 'Records stored in the service_pages table.',
     load: getServices,
-    id: (row) => row.slug,
+    id: (row) => row.id,
     primaryField: 'slug',
     fields: [
       { key: 'slug', label: 'Slug', required: true },
@@ -136,7 +136,7 @@ const tableViews = {
     title: 'Content Sections',
     description: 'Records stored in the content_sections table.',
     load: getContentSections,
-    id: (row) => row.section_key ?? row.key,
+    id: (row) => row.id,
     primaryField: 'section_key',
     fields: [
       { key: 'section_key', label: 'Key', required: true },
@@ -432,7 +432,10 @@ function DatabaseTablePanel({ section }) {
       toast.error('This record does not include an ID required by the API to delete it.')
       return
     }
-    if (!window.confirm(`Permanently delete this ${view.title.toLowerCase()} record?`)) {
+    const confirmation = section === 'servicePages'
+      ? `Permanently delete "${record.title}" (/services/${record.slug}) and any linked service image records?`
+      : `Permanently delete this ${view.title.toLowerCase()} record?`
+    if (!window.confirm(confirmation)) {
       return
     }
 
